@@ -228,8 +228,8 @@
     </div>
 
     <div id="geminiKeyBox" class="row-actions" style="margin-top:8px;">
-      <input type="password" id="geminiKey" placeholder="Opcional: tu Gemini API Key (Google AI Studio) para autocompletar con 1 clic" style="max-width:420px;" onchange="localStorage.setItem('vm_gemini_key', this.value)">
-      <span class="hint">Se guarda solo en tu navegador.</span>
+      <input type="password" id="geminiKey" placeholder="Gemini API Key (solo en memoria durante esta sesión)" style="max-width:420px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
+      <span class="hint">Solo en memoria mientras la pestaña está abierta (no se guarda en localStorage).</span>
     </div>
 
     <div id="pasteAiBox" style="display:none; margin-top:10px; padding:10px; background:#faf7f2; border-radius:10px; border:1px solid var(--border);">
@@ -280,9 +280,15 @@
       <label class="fld">Redondeo en $ (ej: 100)
         <input type="number" id="cfgRound" step="10" value="100" oninput="onConfigChange()">
       </label>
-      <label class="fld">WhatsApp Pedidos
-        <input type="text" id="cfgWhatsapp" value="5491178930914" oninput="onConfigChange()">
+      <label class="fld">Tu WhatsApp para Pedidos (sin + ni espacios)
+        <input type="text" id="cfgWhatsapp" value="" placeholder="Ej: 54911XXXXXXXX" oninput="onConfigChange()">
       </label>
+      <label class="fld">Tu Email de Contacto (opcional)
+        <input type="text" id="cfgEmail" value="" placeholder="Ej: ventas@vindem.com" oninput="onConfigChange()">
+      </label>
+    </div>
+    <div id="wpWarnBox" style="display:none; margin-top:8px; padding:8px 12px; border-radius:8px; background:var(--warn-bg); color:var(--warn-txt); font-size:12px; font-weight:600;">
+      ⚠️ Todavía falta cargar TU número de WhatsApp para recibir pedidos (se quitó el del proveedor). Cargalo arriba y tocá Publicar.
     </div>
 
     <div class="row-actions" style="margin-top:14px;">
@@ -319,11 +325,12 @@
     <div class="grid-2">
       <div style="padding:12px; background:#faf7f2; border:1px solid var(--border); border-radius:10px;">
         <strong>Opción A — Publicar directo a GitHub (1 clic)</strong>
-        <p class="hint">Pegá una sola vez tu GitHub Token (con permiso <i>Contents: Read & Write</i> en <code>Vindem-Market</code>). Queda guardado solo en tu dispositivo.</p>
+        <p class="hint">Pegá tu GitHub Token (permiso <i>Contents: Read & Write</i> en <code>Vindem-Market</code>). Vive solo en memoria durante esta sesión y se borra al cerrar/recargar.</p>
         <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
-          <input type="password" id="ghToken" placeholder="ghp_... o github_pat_..." onchange="localStorage.setItem('vm_gh_token', this.value)">
+          <input type="password" id="ghToken" placeholder="ghp_... o github_pat_... (solo en memoria)" oninput="SESSION_GH_TOKEN = this.value.trim()">
           <input type="text" id="ghRepo" value="yaipy76-Vindem/Vindem-Market" onchange="localStorage.setItem('vm_gh_repo', this.value)">
           <button class="btn btn-green" onclick="publishToGitHub()">🚀 Publicar ahora en GitHub</button>
+          <div id="publishStatus" style="display:none; padding:8px 10px; border-radius:8px; font-size:12px; font-weight:700;"></div>
         </div>
       </div>
       <div style="padding:12px; background:#faf7f2; border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; justify-content:space-between;">
@@ -343,7 +350,7 @@
 <script>
 let STATE = {
   updatedAt: new Date().toISOString().slice(0, 10),
-  config: { whatsapp: "5491178930914", marginBottles: 0, marginBoxes: 0, marginOthers: 0, supplierBottleSurcharge: 10, roundTo: 100 },
+  config: { whatsapp: "", email: "", marginBottles: 0, marginBoxes: 0, marginOthers: 0, supplierBottleSurcharge: 10, roundTo: 100 },
   customMargins: {},
   catalogMeta: {},
   bottles: [],
@@ -352,6 +359,8 @@ let STATE = {
 };
 let NEW_KEYS = new Set();
 let metaFilter = 'new';
+let SESSION_GH_TOKEN = '';
+let SESSION_GEMINI_KEY = '';
 
 const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const fmt = n => n == null ? 'Consultar' : '$' + Math.round(n).toLocaleString('es-AR');
@@ -449,6 +458,7 @@ function calcPrice(baseCost, type, itemKey) {
 }
 
 function recalcAllPrices() {
+  inheritScoresFromBoxesToBottles();
   ['bottles', 'boxes', 'others'].forEach(tab => {
     STATE[tab].forEach(it => {
       it.p = calcPrice(it.cost, tab, norm(it.n));
@@ -458,12 +468,15 @@ function recalcAllPrices() {
 
 function syncConfigInputs() {
   const c = STATE.config;
+  if (c.whatsapp === '5491178930914') c.whatsapp = '';
   document.getElementById('cfgMarginBottles').value = c.marginBottles ?? 0;
   document.getElementById('cfgMarginBoxes').value = c.marginBoxes ?? 0;
   document.getElementById('cfgMarginOthers').value = c.marginOthers ?? 0;
   document.getElementById('cfgSurcharge').value = c.supplierBottleSurcharge ?? 10;
   document.getElementById('cfgRound').value = c.roundTo ?? 100;
-  document.getElementById('cfgWhatsapp').value = c.whatsapp || '5491178930914';
+  document.getElementById('cfgWhatsapp').value = c.whatsapp || '';
+  document.getElementById('cfgEmail').value = c.email || '';
+  document.getElementById('wpWarnBox').style.display = c.whatsapp ? 'none' : 'block';
 }
 
 function onConfigChange() {
@@ -473,17 +486,21 @@ function onConfigChange() {
   STATE.config.supplierBottleSurcharge = parseFloat(document.getElementById('cfgSurcharge').value) || 0;
   STATE.config.roundTo = parseInt(document.getElementById('cfgRound').value) || 1;
   STATE.config.whatsapp = document.getElementById('cfgWhatsapp').value.replace(/\D/g, '');
+  STATE.config.email = document.getElementById('cfgEmail').value.trim();
+  document.getElementById('wpWarnBox').style.display = STATE.config.whatsapp ? 'none' : 'block';
   recalcAllPrices();
   renderMarginTable();
   if (document.getElementById('wpTableWrap').style.display !== 'none') renderWpTable();
 }
 
 async function boot() {
-  document.getElementById('ghToken').value = localStorage.getItem('vm_gh_token') || '';
+  SESSION_GH_TOKEN = '';
+  SESSION_GEMINI_KEY = '';
+  document.getElementById('ghToken').value = '';
+  document.getElementById('geminiKey').value = '';
   document.getElementById('ghRepo').value = localStorage.getItem('vm_gh_repo') || 'yaipy76-Vindem/Vindem-Market';
-  document.getElementById('geminiKey').value = localStorage.getItem('vm_gemini_key') || '';
   try {
-    const res = await fetch('datos.json?t=' + Date.now());
+    const res = await fetch('datos.json?t=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     STATE = await res.json();
     document.getElementById('loadStatus').textContent = `Base cargada (${STATE.updatedAt || 'hoy'})`;
@@ -863,18 +880,61 @@ function updateMeta(key, field, val) {
   });
 }
 
+function syncScoresToBottlesAndMeta(key, scores) {
+  if (!STATE.catalogMeta[key]) STATE.catalogMeta[key] = {};
+  ['viv', 'rp', 'js', 'ta'].forEach(f => {
+    if (scores[f] != null) STATE.catalogMeta[key][f] = scores[f];
+  });
+  const m = STATE.catalogMeta[key];
+  STATE.boxes.forEach(bx => {
+    if (norm(bx.n) === key) {
+      ['viv', 'rp', 'js', 'ta'].forEach(f => { if (m[f] != null) bx[f] = m[f]; });
+    }
+  });
+  STATE.bottles.forEach(bt => {
+    const bKey = norm(bt.n);
+    const matchedKey = norm(bt.matchedName || '');
+    if (bKey === key || (matchedKey && matchedKey === key)) {
+      ['viv', 'rp', 'js', 'ta'].forEach(f => { if (m[f] != null) bt[f] = m[f]; });
+    }
+  });
+}
+
+function inheritScoresFromBoxesToBottles() {
+  STATE.bottles.forEach(bt => {
+    const k = norm(bt.n);
+    const mk = norm(bt.matchedName || '');
+    const boxMatch = STATE.boxes.find(bx => norm(bx.n) === k || (mk && norm(bx.n) === mk));
+    if (boxMatch) {
+      ['viv', 'rp', 'js', 'ta'].forEach(f => {
+        if (boxMatch[f] != null && bt[f] == null) bt[f] = boxMatch[f];
+      });
+    }
+  });
+}
+
+function getAllWinesForScores() {
+  const map = new Map();
+  [...STATE.boxes, ...STATE.bottles].forEach(it => {
+    const k = norm(it.n);
+    if (!map.has(k)) map.set(k, it);
+  });
+  return [...map.values()];
+}
+
 function getTargetWinesForAI() {
-  const all = getAllWinesUnique();
-  const list = metaFilter === 'new' ? all.filter(x => x.isNew) : all.filter(x => !x.viv);
-  return list.slice(0, 50);
+  const all = getAllWinesForScores();
+  if (metaFilter === 'new') return all.filter(x => NEW_KEYS.has(norm(x.n))).slice(0, 50);
+  if (metaFilter === 'noviv') return all.filter(x => x.viv == null).slice(0, 50);
+  return all.slice(0, 50);
 }
 
 function copyNewForAI() {
   const list = getTargetWinesForAI();
-  if (!list.length) { showToast('No hay vinos nuevos/sin Vivino en esta vista'); return; }
-  const prompt = `Para estos vinos argentinos/importados, devolveme SOLO un array JSON válido (sin texto extra) con objetos {"n":"NOMBRE EXACTO","c":"Bodega real limpia","viv":4.2,"rp":92,"js":93,"ta":92}. Si un vino no tiene puntaje oficial de crítico poné null.\n\nVinos:\n` +
+  if (!list.length) { showToast('No hay vinos para consultar en esta vista'); return; }
+  const prompt = `Buscá SOLO las puntuaciones de Vivino (viv) y los 3 críticos (rp = Robert Parker, js = James Suckling, ta = Tim Atkin) para estos vinos. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2,"rp":92,"js":93,"ta":92}. Usá null si no hay puntaje disponible.\n\nVinos:\n` +
     list.map(w => `- ${w.n}`).join('\n');
-  navigator.clipboard.writeText(prompt).then(() => showToast(`Copiados ${list.length} vinos para pegar en Gemini`));
+  navigator.clipboard.writeText(prompt).then(() => showToast(`Copiados ${list.length} vinos (solo Vivino y 3 críticos)`));
 }
 
 function togglePasteAI() {
@@ -887,26 +947,18 @@ function applyAIArray(arr) {
   arr.forEach(item => {
     const k = norm(item.n);
     if (!k) return;
-    if (!STATE.catalogMeta[k]) STATE.catalogMeta[k] = {};
-    if (item.c) STATE.catalogMeta[k].c = item.c;
-    if (item.viv != null) STATE.catalogMeta[k].viv = Number(item.viv);
-    if (item.rp != null) STATE.catalogMeta[k].rp = Number(item.rp);
-    if (item.js != null) STATE.catalogMeta[k].js = Number(item.js);
-    if (item.ta != null) STATE.catalogMeta[k].ta = Number(item.ta);
-    [...STATE.bottles, ...STATE.boxes].forEach(it => {
-      if (norm(it.n) === k) {
-        if (item.c) it.c = item.c;
-        if (item.viv != null) it.viv = Number(item.viv);
-        if (item.rp != null) it.rp = Number(item.rp);
-        if (item.js != null) it.js = Number(item.js);
-        if (item.ta != null) it.ta = Number(item.ta);
-      }
-    });
+    const scores = {
+      viv: item.viv != null && item.viv !== '' ? Number(item.viv) : null,
+      rp: item.rp != null && item.rp !== '' ? Number(item.rp) : null,
+      js: item.js != null && item.js !== '' ? Number(item.js) : null,
+      ta: item.ta != null && item.ta !== '' ? Number(item.ta) : null
+    };
+    syncScoresToBottlesAndMeta(k, scores);
     NEW_KEYS.delete(k);
     applied++;
   });
   renderAll();
-  showToast(`Actualizados ${applied} vinos con bodega y puntajes`);
+  showToast(`Actualizados puntajes (Vivino y 3 críticos) en ${applied} vinos`);
 }
 
 function applyAIJson() {
@@ -921,13 +973,14 @@ function applyAIJson() {
 }
 
 async function autoFillWithGemini() {
-  const key = document.getElementById('geminiKey').value.trim();
-  if (!key) { showToast('Ingresá tu Gemini API Key primero'); return; }
+  const key = (document.getElementById('geminiKey').value || SESSION_GEMINI_KEY || '').trim();
+  SESSION_GEMINI_KEY = key;
+  if (!key) { showToast('Pegá tu Gemini API Key primero (queda solo en memoria)'); return; }
   const list = getTargetWinesForAI().slice(0, 30);
   if (!list.length) { showToast('No hay vinos pendientes en esta vista'); return; }
 
-  showToast(`Consultando Gemini para ${list.length} vinos...`);
-  const prompt = `Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","c":"Bodega real limpia","viv":4.2,"rp":92,"js":93,"ta":92} para estos vinos. Usá null si no hay puntaje oficial.\n` +
+  showToast(`Consultando Vivino y 3 críticos para ${list.length} vinos...`);
+  const prompt = `Buscá SOLO las puntuaciones de Vivino (viv) y los 3 críticos (rp = Robert Parker, js = James Suckling, ta = Tim Atkin) para estos vinos. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2,"rp":92,"js":93,"ta":92}. Poné null donde no exista puntaje.\n` +
     list.map(w => w.n).join('\n');
   try {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
@@ -996,17 +1049,23 @@ function downloadDatosJson() {
 }
 
 async function publishToGitHub() {
-  const token = document.getElementById('ghToken').value.trim();
+  const token = (document.getElementById('ghToken').value || SESSION_GH_TOKEN || '').trim();
+  SESSION_GH_TOKEN = token;
+  document.getElementById('ghToken').value = token;
   const repo = document.getElementById('ghRepo').value.trim();
+  const st = document.getElementById('publishStatus');
   if (!token || !repo) { alert('Completá tu GitHub Token y repositorio (ej: yaipy76-Vindem/Vindem-Market)'); return; }
 
-  showToast('Publicando datos.json en GitHub...');
+  st.style.display = 'block';
+  st.style.background = '#e3f2fd';
+  st.style.color = '#0d47a1';
+  st.textContent = '⏳ Publicando datos.json en GitHub...';
   const apiUrl = `https://api.github.com/repos/${repo}/contents/datos.json`;
   const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
 
   try {
     let sha = undefined;
-    const getRes = await fetch(apiUrl, { headers });
+    const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
     if (getRes.ok) {
       const existing = await getRes.json();
       sha = existing.sha;
@@ -1025,8 +1084,15 @@ async function publishToGitHub() {
       const errData = await putRes.json();
       throw new Error(errData.message || 'Error HTTP ' + putRes.status);
     }
-    showToast('✅ ¡Publicado en GitHub! En 30-60 seg se actualiza la tienda.');
+    const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    st.style.background = 'var(--ok-bg)';
+    st.style.color = 'var(--ok-txt)';
+    st.textContent = `✅ ¡Publicado en GitHub a las ${hora}! En 30-60 seg ya se ve en la tienda.`;
+    showToast('✅ ¡Publicado en GitHub!');
   } catch (err) {
+    st.style.background = '#fdecea';
+    st.style.color = '#b02a37';
+    st.textContent = '❌ Error: ' + err.message;
     alert('Error publicando en GitHub: ' + err.message);
   }
 }
