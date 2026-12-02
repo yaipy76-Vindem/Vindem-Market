@@ -149,9 +149,34 @@
   .tab-pills { display: flex; gap: 6px; flex-wrap: wrap; }
   .tab-pill { padding: 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
   .tab-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .auth-overlay {
+    position: fixed; inset: 0; background: #1e080d;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 9999; padding: 16px;
+  }
+  .auth-box {
+    background: #fff; border-radius: 14px; padding: 24px;
+    max-width: 360px; width: 100%; box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    text-align: center;
+  }
+  .auth-box h2 { margin: 0 0 6px; color: var(--primary-dark); font-size: 18px; }
+  .auth-box p { margin: 0 0 14px; font-size: 12px; color: var(--muted); }
+  .auth-err { color: #b02a37; font-size: 12px; font-weight: 700; margin-top: 8px; display: none; }
 </style>
 </head>
 <body>
+
+<div class="auth-overlay" id="authOverlay">
+  <form class="auth-box" onsubmit="checkAdminPass(event)">
+    <h2>Vindem Market — Acceso</h2>
+    <p>Ingresá la contraseña del panel para continuar.</p>
+    <input type="text" name="username" value="vindem-admin" autocomplete="username" style="display:none;">
+    <input type="password" id="adminPassInput" placeholder="Contraseña" autocomplete="current-password" required style="margin-bottom:10px;">
+    <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Ingresar</button>
+    <div class="auth-err" id="authErr">Contraseña incorrecta</div>
+  </form>
+</div>
+
 
 <header>
   <div>
@@ -1102,7 +1127,30 @@ function renderAll() {
   renderMarginTable();
 }
 
-boot();
+const ADMIN_PASS_HASH = "3e03f02d9d291d8abf62050c46fc7ee09764653274a3cdca6ffa4420a1e4ecf8";
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function checkAdminPass(e) {
+  e.preventDefault();
+  const val = document.getElementById('adminPassInput').value.trim();
+  const h = await sha256Hex(val);
+  if (h === ADMIN_PASS_HASH) {
+    sessionStorage.setItem('vm_admin_auth', '1');
+    document.getElementById('authOverlay').style.display = 'none';
+    document.getElementById('adminPassInput').value = '';
+    boot();
+  } else {
+    document.getElementById('authErr').style.display = 'block';
+  }
+}
+if (sessionStorage.getItem('vm_admin_auth') === '1') {
+  document.getElementById('authOverlay').style.display = 'none';
+  boot();
+} else {
+  setTimeout(() => document.getElementById('adminPassInput')?.focus(), 50);
+}
 </script>
 </body>
 </html>
