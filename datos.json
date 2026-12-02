@@ -82,7 +82,7 @@
     },
     "edem n 3 blonde 375 ml": {
       "c": "Catena / Edem",
-      "viv": 4.0,
+      "viv": 4,
       "rp": null,
       "js": null,
       "ta": null
@@ -131,7 +131,7 @@
     },
     "encuentro malbec": {
       "c": "Rutini",
-      "viv": 4.0,
+      "viv": 4,
       "rp": 91,
       "js": 92,
       "ta": 91
@@ -313,7 +313,7 @@
     },
     "mil demonios blend de blancas": {
       "c": "Sin Reglas",
-      "viv": 4.0,
+      "viv": 4,
       "rp": 91,
       "js": 92,
       "ta": 91
@@ -1608,7 +1608,7 @@
     },
     "trumpeter mb": {
       "c": "Rutini Wines",
-      "viv": 4.0,
+      "viv": 4,
       "rp": 90,
       "js": 91,
       "ta": 90
@@ -1643,7 +1643,7 @@
     },
     "trumpeter mb syrah": {
       "c": "Rutini Wines",
-      "viv": 4.0,
+      "viv": 4,
       "rp": 90,
       "js": 91,
       "ta": 90
@@ -4023,7 +4023,7 @@
       "c": "Catena / Edem",
       "cost": 9000,
       "p": 9900,
-      "viv": 4.0,
+      "viv": 4,
       "rp": null,
       "js": null,
       "ta": null,
@@ -4107,7 +4107,7 @@
       "c": "Rutini",
       "cost": 11050,
       "p": 12155,
-      "viv": 4.0,
+      "viv": 4,
       "rp": 91,
       "js": 92,
       "ta": 91,
@@ -4419,7 +4419,7 @@
       "c": "Sin Reglas",
       "cost": 14900,
       "p": 16390,
-      "viv": 4.0,
+      "viv": 4,
       "rp": 91,
       "js": 92,
       "ta": 91,
@@ -7177,7 +7177,7 @@
       "p": 7350,
       "box": 6,
       "note": "",
-      "viv": 4.0,
+      "viv": 4,
       "rp": 90,
       "js": 91,
       "ta": 90,
@@ -7247,7 +7247,7 @@
       "p": 7350,
       "box": 6,
       "note": "",
-      "viv": 4.0,
+      "viv": 4,
       "rp": 90,
       "js": 91,
       "ta": 90,
