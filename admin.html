@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vindem Market — Panel de Control</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #f4f1ec;
+    --card: #ffffff;
+    --primary: #6b1d2b;
+    --primary-dark: #4e131e;
+    --accent: #c59b43;
+    --text: #221c1d;
+    --muted: #6e6264;
+    --border: #e2d9ce;
+    --ok-bg: #e8f5e9;
+    --ok-txt: #1b5e20;
+    --warn-bg: #fff8e1;
+    --warn-txt: #8d5b00;
+    --new-bg: #e3f2fd;
+    --new-txt: #0d47a1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding-bottom: 60px;
+  }
+  header {
+    background: linear-gradient(135deg, #2b0c12, var(--primary));
+    color: #fff;
+    padding: 16px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  header h1 { margin: 0; font-size: 20px; }
+  header small { color: #f3dfb0; font-size: 12px; display: block; }
+  .status-pill {
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.25);
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .container { max-width: 1080px; margin: 18px auto; padding: 0 14px; display: flex; flex-direction: column; gap: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 18px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .card-head h2 { margin: 0; font-size: 16px; color: var(--primary-dark); display: flex; align-items: center; gap: 8px; }
+  .step-num {
+    background: var(--primary);
+    color: #fff;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .drop-zone {
+    border: 2px dashed #c8b8a6;
+    border-radius: 12px;
+    padding: 20px;
+    text-align: center;
+    background: #fcfaf7;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .drop-zone:hover, .drop-zone.drag { border-color: var(--primary); background: #fdf5f6; }
+  .drop-zone input { display: none; }
+  .btn {
+    border: none;
+    border-radius: 9px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-dark); }
+  .btn-accent { background: var(--accent); color: #1f1606; }
+  .btn-green { background: #1e7e34; color: #fff; }
+  .btn-outline { background: #fff; color: var(--text); border: 1px solid var(--border); }
+  .btn-sm { padding: 5px 9px; font-size: 11px; border-radius: 7px; }
+  .btn-danger { background: #fff; color: #b02a37; border: 1px solid #e2b8bc; }
+  textarea, input[type="text"], input[type="number"], input[type="password"], select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 13px;
+    font-family: inherit;
+    background: #fff;
+    color: var(--text);
+  }
+  textarea { min-height: 110px; resize: vertical; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  label.fld { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .stats-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; background: #eee6dc; color: var(--text); }
+  .badge.ok { background: var(--ok-bg); color: var(--ok-txt); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn-txt); }
+  .badge.new { background: var(--new-bg); color: var(--new-txt); }
+  .table-wrap { overflow-x: auto; max-height: 380px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th { position: sticky; top: 0; background: #f3ede6; color: var(--primary-dark); text-align: left; padding: 8px; font-weight: 700; border-bottom: 1px solid var(--border); z-index: 2; }
+  td { padding: 7px 8px; border-bottom: 1px solid #efe8df; vertical-align: middle; }
+  tr.row-warn { background: var(--warn-bg); }
+  tr.row-new { background: #f3f8ff; }
+  .num-inp { width: 68px !important; padding: 4px 6px !important; text-align: right; font-size: 12px !important; }
+  .txt-inp { min-width: 130px; padding: 4px 6px !important; font-size: 12px !important; }
+  .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  .hint { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+  .toast {
+    position: fixed; bottom: 20px; right: 20px;
+    background: #221c1d; color: #fff; padding: 10px 16px;
+    border-radius: 10px; font-size: 13px; font-weight: 600;
+    z-index: 99; display: none; box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+  }
+  .toast.show { display: block; }
+  .tab-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab-pill { padding: 6px 11px; border: 1px solid var(--border); border-radius: 999px; background: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .tab-pill.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Vindem Market — Panel de Control</h1>
+    <small>Carga semanal de Excel + WhatsApp de botellas sueltas + Márgenes + Publicación</small>
+  </div>
+  <div class="status-pill" id="loadStatus">Cargando datos.json...</div>
+</header>
+
+<div class="container">
+
+  <!-- STEP 1: EXCEL -->
+  <div class="card">
+    <div class="card-head">
+      <h2><span class="step-num">1</span> Cargar Excel del Proveedor</h2>
+      <div class="row-actions" style="margin:0;">
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('jsonFile').click()">📂 Cargar datos.json local</button>
+        <input type="file" id="jsonFile" accept=".json" style="display:none" onchange="handleJsonUpload(event)">
+      </div>
+    </div>
+    <div class="drop-zone" id="dropZone" onclick="document.getElementById('excelFile').click()">
+      <input type="file" id="excelFile" accept=".xlsx,.xls" onchange="handleExcelUpload(event)">
+      <strong>📥 Tocá acá o arrastrá el Excel crudo del proveedor (.xlsx)</strong>
+      <p class="hint">Lee precios nuevos, corrige bodegas automáticamente, conserva tus puntajes de Vivino/críticos y detecta vinos nuevos.</p>
+    </div>
+    <div class="stats-bar" id="excelStats"></div>
+  </div>
+
+  <!-- STEP 2: WHATSAPP SUELTAS -->
+  <div class="card">
+    <div class="card-head">
+      <h2><span class="step-num">2</span> Pegar mensaje de WhatsApp (Botellas Sueltas)</h2>
+      <span class="badge">Busca en la lista y suma recargo +10%</span>
+    </div>
+    <textarea id="wpInput" placeholder="Pegá acá el mensaje entero de WhatsApp del proveedor (aunque sea largo y traiga saludos, emojis o texto de más)..."></textarea>
+    <div class="row-actions">
+      <button class="btn btn-primary" onclick="parseWhatsApp()">🔍 Extraer botellas y cruzar con Excel</button>
+      <button class="btn btn-outline btn-sm" onclick="document.getElementById('wpInput').value=''">Limpiar texto</button>
+      <span class="hint" id="wpSummary"></span>
+    </div>
+    <div class="table-wrap" id="wpTableWrap" style="display:none;">
+      <table>
+        <thead>
+          <tr>
+            <th>Vino detectado (WhatsApp)</th>
+            <th>Cruce con Excel / Bodega</th>
+            <th>Costo base</th>
+            <th>+10%</th>
+            <th>Precio Final</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="wpTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- STEP 3: NUEVOS Y VIVINO -->
+  <div class="card">
+    <div class="card-head">
+      <h2><span class="step-num">3</span> Vinos Nuevos y Puntajes (Vivino / Críticos)</h2>
+      <div class="tab-pills">
+        <button class="tab-pill active" id="fltNew" onclick="setMetaFilter('new')">🆕 Nuevos (<span id="cntNew">0</span>)</button>
+        <button class="tab-pill" id="fltNoViv" onclick="setMetaFilter('noviv')">Sin Vivino (<span id="cntNoViv">0</span>)</button>
+        <button class="tab-pill" id="fltAllMeta" onclick="setMetaFilter('all')">Todos</button>
+      </div>
+    </div>
+    <p class="hint">Los vinos ya conocidos conservan su bodega y puntajes automáticamente. Acá revisás los nuevos o los que quieras completar.</p>
+
+    <div class="row-actions">
+      <button class="btn btn-accent btn-sm" onclick="copyNewForAI()">📋 Copiar lista para pedir puntajes a Gemini</button>
+      <button class="btn btn-outline btn-sm" onclick="togglePasteAI()">📥 Pegar respuesta JSON de Gemini</button>
+      <button class="btn btn-primary btn-sm" onclick="autoFillWithGemini()">✨ Autocompletar con Gemini API (1 clic)</button>
+    </div>
+
+    <div id="geminiKeyBox" class="row-actions" style="margin-top:8px;">
+      <input type="password" id="geminiKey" placeholder="Opcional: tu Gemini API Key (Google AI Studio) para autocompletar con 1 clic" style="max-width:420px;" onchange="localStorage.setItem('vm_gemini_key', this.value)">
+      <span class="hint">Se guarda solo en tu navegador.</span>
+    </div>
+
+    <div id="pasteAiBox" style="display:none; margin-top:10px; padding:10px; background:#faf7f2; border-radius:10px; border:1px solid var(--border);">
+      <textarea id="aiJsonInput" placeholder='Pegá acá el bloque JSON que te devolvió Gemini (ej: [{"n":"...", "c":"Bodega", "viv":4.4, "rp":94, "js":95, "ta":94}])'></textarea>
+      <div class="row-actions">
+        <button class="btn btn-green btn-sm" onclick="applyAIJson()">Aplicar bodegas y puntajes</button>
+        <button class="btn btn-outline btn-sm" onclick="togglePasteAI()">Cerrar</button>
+      </div>
+    </div>
+
+    <div class="table-wrap" id="metaTableWrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Vino</th>
+            <th>Bodega limpia</th>
+            <th>Vivino</th>
+            <th>RP</th>
+            <th>JS</th>
+            <th>TA</th>
+            <th>Verificar</th>
+          </tr>
+        </thead>
+        <tbody id="metaTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- STEP 4: MARGENES -->
+  <div class="card">
+    <div class="card-head">
+      <h2><span class="step-num">4</span> Panel de Márgenes (General y Por Vino)</h2>
+      <span class="badge ok">Recalcula todo en vivo</span>
+    </div>
+    <div class="grid-3">
+      <label class="fld">Margen Botellas Sueltas (%)
+        <input type="number" id="cfgMarginBottles" step="1" value="0" oninput="onConfigChange()">
+      </label>
+      <label class="fld">Margen Vinos por Caja (%)
+        <input type="number" id="cfgMarginBoxes" step="1" value="0" oninput="onConfigChange()">
+      </label>
+      <label class="fld">Margen Otros / Bebidas (%)
+        <input type="number" id="cfgMarginOthers" step="1" value="0" oninput="onConfigChange()">
+      </label>
+      <label class="fld">Recargo Prov. Sueltas (%)
+        <input type="number" id="cfgSurcharge" step="1" value="10" oninput="onConfigChange()">
+      </label>
+      <label class="fld">Redondeo en $ (ej: 100)
+        <input type="number" id="cfgRound" step="10" value="100" oninput="onConfigChange()">
+      </label>
+      <label class="fld">WhatsApp Pedidos
+        <input type="text" id="cfgWhatsapp" value="5491178930914" oninput="onConfigChange()">
+      </label>
+    </div>
+
+    <div class="row-actions" style="margin-top:14px;">
+      <input type="text" id="marginSearch" placeholder="Buscar un vino para ponerle margen individual o pausarlo..." style="max-width:380px;" oninput="renderMarginTable()">
+      <select id="marginTabSel" style="max-width:190px;" onchange="renderMarginTable()">
+        <option value="bottles">🍷 Por Botella</option>
+        <option value="boxes">📦 Por Caja</option>
+        <option value="others">🥃 Otros</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Activo</th>
+            <th>Producto</th>
+            <th>Costo</th>
+            <th>Margen custom %</th>
+            <th>Precio Final</th>
+            <th>Ganancia $</th>
+          </tr>
+        </thead>
+        <tbody id="marginTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- STEP 5: PUBLICAR -->
+  <div class="card">
+    <div class="card-head">
+      <h2><span class="step-num">5</span> Publicar Catálogo</h2>
+      <span class="badge">Actualiza la tienda de tus clientes al instante</span>
+    </div>
+    <div class="grid-2">
+      <div style="padding:12px; background:#faf7f2; border:1px solid var(--border); border-radius:10px;">
+        <strong>Opción A — Publicar directo a GitHub (1 clic)</strong>
+        <p class="hint">Pegá una sola vez tu GitHub Token (con permiso <i>Contents: Read & Write</i> en <code>Vindem-Market</code>). Queda guardado solo en tu dispositivo.</p>
+        <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
+          <input type="password" id="ghToken" placeholder="ghp_... o github_pat_..." onchange="localStorage.setItem('vm_gh_token', this.value)">
+          <input type="text" id="ghRepo" value="yaipy76-Vindem/Vindem-Market" onchange="localStorage.setItem('vm_gh_repo', this.value)">
+          <button class="btn btn-green" onclick="publishToGitHub()">🚀 Publicar ahora en GitHub</button>
+        </div>
+      </div>
+      <div style="padding:12px; background:#faf7f2; border:1px solid var(--border); border-radius:10px; display:flex; flex-direction:column; justify-content:space-between;">
+        <div>
+          <strong>Opción B — Descargar <code>datos.json</code></strong>
+          <p class="hint">Descargás el archivo listo y lo subís a tu repositorio <code>Vindem-Market</code> reemplazando el anterior.</p>
+        </div>
+        <button class="btn btn-primary" onclick="downloadDatosJson()">💾 Descargar datos.json</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let STATE = {
+  updatedAt: new Date().toISOString().slice(0, 10),
+  config: { whatsapp: "5491178930914", marginBottles: 0, marginBoxes: 0, marginOthers: 0, supplierBottleSurcharge: 10, roundTo: 100 },
+  customMargins: {},
+  catalogMeta: {},
+  bottles: [],
+  boxes: [],
+  others: []
+};
+let NEW_KEYS = new Set();
+let metaFilter = 'new';
+
+const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const fmt = n => n == null ? 'Consultar' : '$' + Math.round(n).toLocaleString('es-AR');
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// Built-in clean winery rules
+const WINERY_RULES = [
+  [/GRAN ENEMIGO|EL ENEMIGO|^ENEMIGO\b|ANTONIO CABERNET/, 'El Enemigo'],
+  [/^NICASIA\b/, 'Nicasia Vineyards'],
+  [/^ALAMOS\b|^ÁLAMOS\b/, 'Bodega Álamos'],
+  [/SAINT FELICIEN|DV CATENA|\bDV\b|ANGELICA|MALBEC ARGENTINO|NICOLAS CATENA|NICOLAS ZAPATA|TILIA|EDEM/, 'Catena Zapata'],
+  [/PADRILLOS|TIKAL/, 'Ernesto Catena / Tikal'],
+  [/NICO BY LUCA|^LUCA\b|PIZZELLA|FAZZIO|LA POSTA/, 'Luca / Laura Catena'],
+  [/ALMA NEGRA|ANIMAL|SIESTA|ON THE ROAD/, 'Ernesto Catena'],
+  [/LUIGI BOSCA|LA LINDA|LINDA EXTRA|JUANA ROSSO/, 'Luigi Bosca'],
+  [/RUTINI|RUTINO|TRUMPETER|ENCUENTRO/, 'Rutini Wines'],
+  [/BOHER/, 'Rosell Boher'],
+  [/PULENTA|LA ZULEMA|LA FLOR/, 'Pulenta Estate'],
+  [/ACHAVAL/, 'Achaval Ferrer'],
+  [/MALCRIADO|MOSQUITA|SAPO DE OTRO POZO|PISPI|PERRO CALLEJERO|CORDERO|TONEL 137/, 'Mosquita Muerta Wines'],
+  [/BRAMARE|COCODRILO|FELINO|COBOS|ZINGARETTI|HOBBS|CHAÑARES|VINCULUUM/, 'Viña Cobos'],
+  [/\bCARO\b|PETIT CARO|ARUMA/, 'Bodegas CARO'],
+  [/ARAUCANA/, 'Ribera del Cuarzo'],
+  [/100 AÑOS|CUCHILLO DE PALO|CASA DE HERRERO/, 'Casa Pirque / Finca La Anita'],
+  [/NICOLA BONARDA/, 'El Enemigo / Nicola'],
+  [/MONTEAGRELO|PROFUNDO|LAGRIMA CANELA|BRUT ROYALE|PIEL NEGRA|CONJURO|ULTIMA HOJA|DEL ALMA|\bSARO\b/, 'Bressia'],
+  [/EMILIA|DON NICANOR|NIETO|BENJAMIN/, 'Nieto Senetiner'],
+  [/PERDICES/, 'Viña Las Perdices'],
+  [/MILAMORE|RENACER|PUNTO FINAL/, 'Bodega Renacer'],
+  [/SUSANA BALBO|NOSOTROS|CRIOS|BENMARCO/, 'Susana Balbo Wines'],
+  [/ZUCCARDI/, 'Zuccardi Valle de Uco'],
+  [/GASCON|ESCORIHUELA|PEQ\. PRODUCCIONES|MEG |THE PRESIDENTS|ROSAURA/, 'Escorihuela Gascón'],
+  [/SALENTEIN/, 'Bodegas Salentein'],
+  [/MONTES/, 'Viña Montes (Chile)'],
+  [/KAIKEN/, 'Kaiken Wines'],
+  [/FIN DEL MUNDO/, 'Bodega del Fin del Mundo'],
+  [/NORTON/, 'Bodega Norton'],
+  [/VISTALBA/, 'Bodega Vistalba'],
+  [/SOTTANO|JUDAS|BARRABAS|ARROGANTE|LA BESTIA|COLOSSO|MALDITO/, 'Bodega Sottano / Colosso'],
+  [/SIN REGLAS|MIL DEMONIOS/, 'Sin Reglas Wines'],
+  [/YACOCHUYA|COQUENA/, 'San Pedro de Yacochuya'],
+  [/\bAZUL\b/, 'Bodega Azul'],
+  [/JORGE RUBIO|FINCA GABRIEL/, 'Bodega Jorge Rubio'],
+  [/CLOS DE LOS SIETE/, 'Clos de los Siete'],
+  [/MARIFLOR|VAL DE FLORES/, 'Bodega Rolland'],
+  [/LATITUD 33|TERRAZAS|CHEVAL DES ANDES/, 'Terrazas de los Andes / Chandon'],
+  [/KALOS CRU/, 'Kalos Wines'],
+  [/HERMANDAD/, 'Familia Falasco'],
+  [/PIATELLI/, 'Piattelli Vineyards'],
+  [/VINYES OCULTS/, 'Vinyes Ocults'],
+  [/JEAN CLAUDE|BLACK TEARS/, 'Tapiz / Jean Claude'],
+  [/AMALAYA/, 'Bodega Amalaya'],
+  [/OTRO LOCO MAS/, 'Bodega Don Cristóbal'],
+  [/INTOCABLES/, 'Finca Las Moras'],
+  [/ENZO BIANCHI/, 'Bodegas Bianchi'],
+  [/ENRIQUE FOSTER/, 'Bodega Enrique Foster'],
+  [/LORCA/, 'Mauricio Lorca'],
+  [/CASILLERO DEL DIABLO/, 'Concha y Toro'],
+  [/SANTA JULIA/, 'Santa Julia / Zuccardi'],
+  [/SOMBRERO/, 'Huentala Wines'],
+  [/POESIA/, 'Bodega Poesía'],
+  [/HORMIGA NEGRA/, 'Bodega Hormiga Negra'],
+  [/MORE /, 'Bodega More'],
+  [/^CYT /, 'Cielo y Tierra']
+];
+
+function resolveWinery(name, rawCat) {
+  const k = norm(name);
+  if (STATE.catalogMeta[k] && STATE.catalogMeta[k].c) return STATE.catalogMeta[k].c;
+  const u = (name || '').toUpperCase();
+  for (const [re, w] of WINERY_RULES) {
+    if (re.test(u)) return w;
+  }
+  return rawCat ? rawCat.replace(/\*/g, '').trim() : 'Otros';
+}
+
+function calcPrice(baseCost, type, itemKey) {
+  if (baseCost == null || isNaN(baseCost)) return null;
+  const cfg = STATE.config;
+  let cost = Number(baseCost);
+  if (type === 'bottles') cost = cost * (1 + (Number(cfg.supplierBottleSurcharge) || 0) / 100);
+  const custom = STATE.customMargins[itemKey];
+  let margin = custom != null && custom !== '' ? Number(custom) :
+    (type === 'bottles' ? Number(cfg.marginBottles) : type === 'boxes' ? Number(cfg.marginBoxes) : Number(cfg.marginOthers));
+  let finalP = cost * (1 + (margin || 0) / 100);
+  const r = Number(cfg.roundTo) || 1;
+  if (r > 1) finalP = Math.round(finalP / r) * r;
+  else finalP = Math.round(finalP);
+  return finalP;
+}
+
+function recalcAllPrices() {
+  ['bottles', 'boxes', 'others'].forEach(tab => {
+    STATE[tab].forEach(it => {
+      it.p = calcPrice(it.cost, tab, norm(it.n));
+    });
+  });
+}
+
+function syncConfigInputs() {
+  const c = STATE.config;
+  document.getElementById('cfgMarginBottles').value = c.marginBottles ?? 0;
+  document.getElementById('cfgMarginBoxes').value = c.marginBoxes ?? 0;
+  document.getElementById('cfgMarginOthers').value = c.marginOthers ?? 0;
+  document.getElementById('cfgSurcharge').value = c.supplierBottleSurcharge ?? 10;
+  document.getElementById('cfgRound').value = c.roundTo ?? 100;
+  document.getElementById('cfgWhatsapp').value = c.whatsapp || '5491178930914';
+}
+
+function onConfigChange() {
+  STATE.config.marginBottles = parseFloat(document.getElementById('cfgMarginBottles').value) || 0;
+  STATE.config.marginBoxes = parseFloat(document.getElementById('cfgMarginBoxes').value) || 0;
+  STATE.config.marginOthers = parseFloat(document.getElementById('cfgMarginOthers').value) || 0;
+  STATE.config.supplierBottleSurcharge = parseFloat(document.getElementById('cfgSurcharge').value) || 0;
+  STATE.config.roundTo = parseInt(document.getElementById('cfgRound').value) || 1;
+  STATE.config.whatsapp = document.getElementById('cfgWhatsapp').value.replace(/\D/g, '');
+  recalcAllPrices();
+  renderMarginTable();
+  if (document.getElementById('wpTableWrap').style.display !== 'none') renderWpTable();
+}
+
+async function boot() {
+  document.getElementById('ghToken').value = localStorage.getItem('vm_gh_token') || '';
+  document.getElementById('ghRepo').value = localStorage.getItem('vm_gh_repo') || 'yaipy76-Vindem/Vindem-Market';
+  document.getElementById('geminiKey').value = localStorage.getItem('vm_gemini_key') || '';
+  try {
+    const res = await fetch('datos.json?t=' + Date.now());
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    STATE = await res.json();
+    document.getElementById('loadStatus').textContent = `Base cargada (${STATE.updatedAt || 'hoy'})`;
+  } catch (e) {
+    document.getElementById('loadStatus').textContent = 'Modo local · Cargá datos.json o Excel';
+  }
+  syncConfigInputs();
+  renderAll();
+}
+
+function handleJsonUpload(ev) {
+  const f = ev.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      STATE = JSON.parse(e.target.result);
+      syncConfigInputs();
+      renderAll();
+      document.getElementById('loadStatus').textContent = `datos.json cargado (${STATE.boxes.length} cajas)`;
+      showToast('datos.json cargado correctamente');
+    } catch (err) { alert('JSON inválido'); }
+  };
+  reader.readAsText(f);
+}
+
+// Drag & Drop Excel
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+dz.addEventListener('drop', e => {
+  e.preventDefault(); dz.classList.remove('drag');
+  if (e.dataTransfer.files.length) processExcelFile(e.dataTransfer.files[0]);
+});
+function handleExcelUpload(ev) {
+  if (ev.target.files.length) processExcelFile(ev.target.files[0]);
+}
+
+function processExcelFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const wb = XLSX.read(e.target.result, { type: 'array' });
+    // Prefer Hoja2, else sheet with most rows
+    let sheetName = wb.SheetNames.includes('Hoja2') ? 'Hoja2' : wb.SheetNames[0];
+    let bestRows = 0;
+    if (sheetName !== 'Hoja2') {
+      wb.SheetNames.forEach(sn => {
+        const r = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1 }).length;
+        if (r > bestRows) { bestRows = r; sheetName = sn; }
+      });
+    }
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: null });
+    parseSupplierRows(rows, file.name);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function parseSupplierRows(rows, filename) {
+  const otherMarkers = [
+    [/ACEITE/i, 'Aceites'], [/WHISK/i, 'Whiskies'], [/CHAMPAGNE/i, 'Champagne'],
+    [/ESPUMANTE/i, 'Espumantes'], [/^GIN\b|\*GIN/i, 'Gin'], [/VODKA/i, 'Vodka'],
+    [/APERITIVO/i, 'Aperitivos'], [/LICOR|TEQUILA|RON/i, 'Licores, Tequilas y Ron'],
+    [/CERVEZA/i, 'Cervezas y Bebidas'], [/MINIATURA|PETACA/i, 'Miniaturas y Petacas'],
+    [/MAGNUM|BOTELLON/i, 'Magnum y Botellones'], [/ESTUCHER|KITS/i, 'Estuchería y Kits'],
+    [/MERCHANDISING|COPA|VASO/i, 'Otros y Merchandising']
+  ];
+
+  // Detect start of wine list (first *BODEGAS* or *NICASIA* or row 70+)
+  let startIdx = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const c0 = String(rows[i][0] || '').trim();
+    if (/NICASIA MB/i.test(c0) || /\*BODEGAS ESMERALDA/i.test(c0)) { startIdx = i; break; }
+  }
+
+  let mode = 'boxes';
+  let curRawCat = 'Otros';
+  const newBoxes = [], newOthers = [];
+  NEW_KEYS.clear();
+
+  for (let i = startIdx; i < rows.length; i++) {
+    const rawItem = rows[i][0];
+    const rawPrice = rows[i][1];
+    if (!rawItem || !String(rawItem).trim()) continue;
+    const s = String(rawItem).trim();
+    const ps = rawPrice != null ? String(rawPrice).replace(/\*/g, '').trim() : '';
+
+    // Check switch to Others section
+    let switchedCat = null;
+    if (s.startsWith('*') || (ps === '' && s === s.toUpperCase() && s.length < 35)) {
+      for (const [re, catName] of otherMarkers) {
+        if (re.test(s) && ps === '') { switchedCat = catName; break; }
+      }
+    }
+    if (switchedCat) {
+      mode = 'others';
+      curRawCat = switchedCat;
+      continue;
+    }
+
+    // Header row inside wines
+    if (mode === 'boxes' && s.startsWith('*') && (!ps || ps.includes('🍇')) && !/CyT DJN|GRAN PULENTA CORTE/i.test(s)) {
+      curRawCat = s.replace(/\*/g, '').replace(/liquidacion/i, '').trim();
+      continue;
+    }
+
+    const name = s.replace(/\*/g, '').replace(/_/g, '').replace(/[\s\-]+$/, '').trim();
+    if (!name) continue;
+
+    let cost = null, note = '';
+    if (ps) {
+      if (ps.toUpperCase() === 'A PEDIDO') note = 'A pedido';
+      else {
+        const num = Number(ps);
+        if (!isNaN(num) && num > 0) cost = Math.round(num);
+        else {
+          const m = ps.match(/(\d[\d\.]*)/);
+          if (m) { cost = parseInt(m[1].replace(/\./g, ''), 10); note = ps; }
+        }
+      }
+    }
+
+    const k = norm(name);
+    if (mode === 'boxes') {
+      const mBox = name.match(/(?:CJ\s*)?[xX]\s*(\d+)\b/);
+      let box = mBox ? parseInt(mBox[1], 10) : 6;
+      if (![1,2,3,4,6,8,12,24].includes(box)) box = 6;
+
+      const meta = STATE.catalogMeta[k];
+      if (!meta) {
+        NEW_KEYS.add(k);
+        STATE.catalogMeta[k] = { c: resolveWinery(name, curRawCat), viv: null, rp: null, js: null, ta: null };
+      }
+      const mObj = STATE.catalogMeta[k];
+      newBoxes.push({
+        id: 'c' + newBoxes.length,
+        n: name,
+        c: mObj.c || resolveWinery(name, curRawCat),
+        cost,
+        p: calcPrice(cost, 'boxes', k),
+        box,
+        note,
+        viv: mObj.viv ?? null,
+        rp: mObj.rp ?? null,
+        js: mObj.js ?? null,
+        ta: mObj.ta ?? null,
+        active: true
+      });
+    } else {
+      newOthers.push({
+        id: 'o' + newOthers.length,
+        n: name,
+        c: curRawCat,
+        cost,
+        p: calcPrice(cost, 'others', k),
+        note,
+        active: true
+      });
+    }
+  }
+
+  STATE.boxes = newBoxes;
+  STATE.others = newOthers;
+  STATE.updatedAt = new Date().toISOString().slice(0, 10);
+
+  // Also refresh existing bottles' costs if they match new Excel
+  STATE.bottles.forEach(b => {
+    const match = findBestExcelMatch(b.n);
+    if (match && match.score >= 0.65 && match.item.cost != null) {
+      b.cost = match.item.cost;
+    }
+  });
+  recalcAllPrices();
+
+  document.getElementById('excelStats').innerHTML = `
+    <span class="badge ok">✅ ${filename}</span>
+    <span class="badge">📦 ${newBoxes.length} vinos por caja</span>
+    <span class="badge">🥃 ${newOthers.length} otros productos</span>
+    <span class="badge ${NEW_KEYS.size ? 'new' : 'ok'}">🆕 ${NEW_KEYS.size} vinos nuevos detectados</span>
+  `;
+  renderAll();
+  showToast(`Excel procesado: ${newBoxes.length} vinos y ${NEW_KEYS.size} nuevos`);
+}
+
+// Fuzzy matcher for WhatsApp lines -> Excel boxes
+const STOPWORDS = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'por', 'x', 'botella', 'botellas', 'sueltas', 'vino', 'vinos', 'caja', 'ml', '750', '750ml']);
+const TOKEN_MAP = {
+  mb: 'malbec', cbf: 'cabernet franc', cf: 'cabernet franc', cbfranc: 'cabernet franc',
+  cbs: 'cabernet sauvignon', cb: 'cabernet', ch: 'chardonnay', cha: 'chardonnay',
+  sb: 'sauvignon blanc', pnt: 'pinot noir', rva: 'reserva', cab: 'cabernet', sauv: 'sauvignon'
+};
+
+function expandTokens(s) {
+  const raw = norm(s).split(' ').filter(t => t && !STOPWORDS.has(t));
+  const out = new Set();
+  raw.forEach(t => {
+    out.add(t);
+    if (TOKEN_MAP[t]) TOKEN_MAP[t].split(' ').forEach(x => out.add(x));
+  });
+  return [...out];
+}
+
+function findBestExcelMatch(line) {
+  const qToks = expandTokens(line);
+  if (!qToks.length || !STATE.boxes.length) return null;
+  let best = null, bestScore = 0;
+  for (const bx of STATE.boxes) {
+    const bToks = expandTokens(bx.n + ' ' + bx.c);
+    let hits = 0;
+    for (const qt of qToks) {
+      if (bToks.some(bt => bt === qt || (qt.length > 3 && (bt.includes(qt) || qt.includes(bt))))) hits++;
+    }
+    const score = hits / Math.max(qToks.length, 1);
+    const penalty = Math.abs(bToks.length - qToks.length) * 0.015;
+    const finalScore = score - penalty;
+    if (finalScore > bestScore) { bestScore = finalScore; best = bx; }
+  }
+  return best ? { item: best, score: bestScore } : null;
+}
+
+function parseWhatsApp() {
+  const raw = document.getElementById('wpInput').value || '';
+  if (!raw.trim()) { showToast('Pegá el mensaje de WhatsApp primero'); return; }
+
+  const lines = raw.split(/\r?\n/);
+  const ignoreRe = /^(hola|buen|buenas|saludos|gracias|disponible|lista|botellas|sueltas|cajas abiertas|consultar|envio|precio|http|www\.|⭐|🔥|👇|📲)/i;
+  const extracted = [];
+
+  lines.forEach(l => {
+    // Strip leading bullets, emojis, timestamps, trailing prices
+    let clean = l
+      .replace(/^\[?\d{1,2}\/\d{1,2}.*?\]?\s*[^:]*:\s*/, '')
+      .replace(/^[\s•\-\*▪▫▸►➤✔✅🍷🍾📦\d\.\)]+/, '')
+      .replace(/\$\s*[\d\.\,]+.*$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (clean.length < 4 || clean.length > 90) return;
+    if (ignoreRe.test(clean)) return;
+    if (!/[a-zA-Z]{3,}/.test(clean)) return;
+
+    const match = findBestExcelMatch(clean);
+    const matched = match && match.score >= 0.55;
+    const k = norm(clean);
+    const meta = STATE.catalogMeta[k] || (matched ? STATE.catalogMeta[norm(match.item.n)] : null) || {};
+    if (!STATE.catalogMeta[k]) {
+      NEW_KEYS.add(k);
+      STATE.catalogMeta[k] = {
+        c: meta.c || (matched ? match.item.c : resolveWinery(clean, 'Otros')),
+        viv: meta.viv ?? null, rp: meta.rp ?? null, js: meta.js ?? null, ta: meta.ta ?? null
+      };
+    }
+    const cost = matched ? match.item.cost : null;
+    extracted.push({
+      id: 'b' + extracted.length,
+      n: clean,
+      c: STATE.catalogMeta[k].c,
+      cost,
+      p: calcPrice(cost, 'bottles', k),
+      viv: STATE.catalogMeta[k].viv ?? null,
+      rp: STATE.catalogMeta[k].rp ?? null,
+      js: STATE.catalogMeta[k].js ?? null,
+      ta: STATE.catalogMeta[k].ta ?? null,
+      matchedName: matched ? match.item.n : '',
+      matchScore: match ? match.score : 0,
+      active: true
+    });
+  });
+
+  STATE.bottles = extracted;
+  recalcAllPrices();
+  renderWpTable();
+  renderAll();
+  const okCount = extracted.filter(x => x.cost != null).length;
+  document.getElementById('wpSummary').textContent = `${extracted.length} vinos detectados (${okCount} cruzados con Excel, ${extracted.length - okCount} a revisar)`;
+  showToast(`WhatsApp procesado: ${extracted.length} botellas sueltas`);
+}
+
+function renderWpTable() {
+  const wrap = document.getElementById('wpTableWrap');
+  wrap.style.display = STATE.bottles.length ? 'block' : 'none';
+  const tb = document.getElementById('wpTbody');
+  const boxOptions = `<option value="">-- Vincular con vino del Excel --</option>` +
+    STATE.boxes.map((bx, i) => `<option value="${i}">${bx.n} (${fmt(bx.cost)})</option>`).join('');
+
+  tb.innerHTML = STATE.bottles.map((b, idx) => {
+    const warn = b.cost == null;
+    const cost10 = b.cost != null ? Math.round(b.cost * (1 + (STATE.config.supplierBottleSurcharge || 10) / 100)) : null;
+    return `<tr class="${warn ? 'row-warn' : ''}">
+      <td><strong>${b.n}</strong><br><small style="color:var(--muted)">${b.c}</small></td>
+      <td>
+        ${b.matchedName ? `<div style="font-size:11px;color:var(--ok-txt);margin-bottom:4px;">✅ ${b.matchedName}</div>` : `<div style="font-size:11px;color:var(--warn-txt);margin-bottom:4px;">⚠️ Sin cruce automático</div>`}
+        <select style="font-size:11px;padding:4px;" onchange="linkWpToBox(${idx}, this.value)">${boxOptions}</select>
+      </td>
+      <td><input type="number" class="num-inp" value="${b.cost ?? ''}" placeholder="Costo" onchange="setWpCost(${idx}, this.value)"></td>
+      <td>${fmt(cost10)}</td>
+      <td><strong>${fmt(b.p)}</strong></td>
+      <td><button class="btn btn-danger btn-sm" onclick="removeWpRow(${idx})">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function linkWpToBox(wpIdx, boxIdx) {
+  if (boxIdx === '') return;
+  const bx = STATE.boxes[parseInt(boxIdx, 10)];
+  const b = STATE.bottles[wpIdx];
+  b.cost = bx.cost;
+  b.c = bx.c;
+  b.matchedName = bx.n;
+  if (bx.viv && !b.viv) { b.viv = bx.viv; b.rp = bx.rp; b.js = bx.js; b.ta = bx.ta; }
+  b.p = calcPrice(b.cost, 'bottles', norm(b.n));
+  renderWpTable();
+  renderMarginTable();
+}
+
+function setWpCost(wpIdx, val) {
+  const b = STATE.bottles[wpIdx];
+  b.cost = val === '' ? null : parseFloat(val);
+  b.p = calcPrice(b.cost, 'bottles', norm(b.n));
+  renderWpTable();
+  renderMarginTable();
+}
+
+function removeWpRow(wpIdx) {
+  STATE.bottles.splice(wpIdx, 1);
+  renderWpTable();
+  renderAll();
+}
+
+// STEP 3: Meta / New Wines / Vivino
+function getAllWinesUnique() {
+  const map = new Map();
+  [...STATE.bottles, ...STATE.boxes].forEach(it => {
+    const k = norm(it.n);
+    if (!map.has(k)) map.set(k, { key: k, n: it.n, c: it.c, viv: it.viv, rp: it.rp, js: it.js, ta: it.ta, isNew: NEW_KEYS.has(k) });
+  });
+  return [...map.values()];
+}
+
+function setMetaFilter(f) {
+  metaFilter = f;
+  ['fltNew', 'fltNoViv', 'fltAllMeta'].forEach(id => document.getElementById(id).classList.remove('active'));
+  document.getElementById(f === 'new' ? 'fltNew' : f === 'noviv' ? 'fltNoViv' : 'fltAllMeta').classList.add('active');
+  renderMetaTable();
+}
+
+function renderMetaTable() {
+  const all = getAllWinesUnique();
+  const news = all.filter(x => x.isNew);
+  const noViv = all.filter(x => !x.viv);
+  document.getElementById('cntNew').textContent = news.length;
+  document.getElementById('cntNoViv').textContent = noViv.length;
+
+  let list = metaFilter === 'new' ? news : metaFilter === 'noviv' ? noViv : all;
+  const tb = document.getElementById('metaTbody');
+  if (!list.length) {
+    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">No hay vinos en esta vista.</td></tr>`;
+    return;
+  }
+  tb.innerHTML = list.slice(0, 120).map(w => `
+    <tr class="${w.isNew ? 'row-new' : ''}">
+      <td>${w.isNew ? '<span class="badge new">NUEVO</span> ' : ''}<strong>${w.n}</strong></td>
+      <td><input type="text" class="txt-inp" value="${(w.c || '').replace(/"/g,'&quot;')}" onchange="updateMeta('${w.key}','c',this.value)"></td>
+      <td><input type="number" step="0.1" class="num-inp" value="${w.viv ?? ''}" placeholder="4.3" onchange="updateMeta('${w.key}','viv',this.value)"></td>
+      <td><input type="number" class="num-inp" value="${w.rp ?? ''}" placeholder="93" onchange="updateMeta('${w.key}','rp',this.value)"></td>
+      <td><input type="number" class="num-inp" value="${w.js ?? ''}" placeholder="94" onchange="updateMeta('${w.key}','js',this.value)"></td>
+      <td><input type="number" class="num-inp" value="${w.ta ?? ''}" placeholder="93" onchange="updateMeta('${w.key}','ta',this.value)"></td>
+      <td><a class="btn btn-outline btn-sm" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
+    </tr>
+  `).join('');
+}
+
+function updateMeta(key, field, val) {
+  if (!STATE.catalogMeta[key]) STATE.catalogMeta[key] = {};
+  const parsed = field === 'c' ? val.trim() : (val === '' ? null : parseFloat(val));
+  STATE.catalogMeta[key][field] = parsed;
+  [...STATE.bottles, ...STATE.boxes].forEach(it => {
+    if (norm(it.n) === key) it[field] = parsed;
+  });
+}
+
+function getTargetWinesForAI() {
+  const all = getAllWinesUnique();
+  const list = metaFilter === 'new' ? all.filter(x => x.isNew) : all.filter(x => !x.viv);
+  return list.slice(0, 50);
+}
+
+function copyNewForAI() {
+  const list = getTargetWinesForAI();
+  if (!list.length) { showToast('No hay vinos nuevos/sin Vivino en esta vista'); return; }
+  const prompt = `Para estos vinos argentinos/importados, devolveme SOLO un array JSON válido (sin texto extra) con objetos {"n":"NOMBRE EXACTO","c":"Bodega real limpia","viv":4.2,"rp":92,"js":93,"ta":92}. Si un vino no tiene puntaje oficial de crítico poné null.\n\nVinos:\n` +
+    list.map(w => `- ${w.n}`).join('\n');
+  navigator.clipboard.writeText(prompt).then(() => showToast(`Copiados ${list.length} vinos para pegar en Gemini`));
+}
+
+function togglePasteAI() {
+  const b = document.getElementById('pasteAiBox');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+}
+
+function applyAIArray(arr) {
+  let applied = 0;
+  arr.forEach(item => {
+    const k = norm(item.n);
+    if (!k) return;
+    if (!STATE.catalogMeta[k]) STATE.catalogMeta[k] = {};
+    if (item.c) STATE.catalogMeta[k].c = item.c;
+    if (item.viv != null) STATE.catalogMeta[k].viv = Number(item.viv);
+    if (item.rp != null) STATE.catalogMeta[k].rp = Number(item.rp);
+    if (item.js != null) STATE.catalogMeta[k].js = Number(item.js);
+    if (item.ta != null) STATE.catalogMeta[k].ta = Number(item.ta);
+    [...STATE.bottles, ...STATE.boxes].forEach(it => {
+      if (norm(it.n) === k) {
+        if (item.c) it.c = item.c;
+        if (item.viv != null) it.viv = Number(item.viv);
+        if (item.rp != null) it.rp = Number(item.rp);
+        if (item.js != null) it.js = Number(item.js);
+        if (item.ta != null) it.ta = Number(item.ta);
+      }
+    });
+    NEW_KEYS.delete(k);
+    applied++;
+  });
+  renderAll();
+  showToast(`Actualizados ${applied} vinos con bodega y puntajes`);
+}
+
+function applyAIJson() {
+  try {
+    let txt = document.getElementById('aiJsonInput').value.trim();
+    const m = txt.match(/\[[\s\S]*\]/);
+    if (m) txt = m[0];
+    const arr = JSON.parse(txt);
+    applyAIArray(arr);
+    togglePasteAI();
+  } catch (e) { alert('No pude leer el JSON. Asegurate de pegar el bloque [...] completo.'); }
+}
+
+async function autoFillWithGemini() {
+  const key = document.getElementById('geminiKey').value.trim();
+  if (!key) { showToast('Ingresá tu Gemini API Key primero'); return; }
+  const list = getTargetWinesForAI().slice(0, 30);
+  if (!list.length) { showToast('No hay vinos pendientes en esta vista'); return; }
+
+  showToast(`Consultando Gemini para ${list.length} vinos...`);
+  const prompt = `Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","c":"Bodega real limpia","viv":4.2,"rp":92,"js":93,"ta":92} para estos vinos. Usá null si no hay puntaje oficial.\n` +
+    list.map(w => w.n).join('\n');
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json' }
+      })
+    });
+    const data = await res.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+    applyAIArray(JSON.parse(text));
+  } catch (err) {
+    alert('Error llamando a Gemini API: ' + err.message);
+  }
+}
+
+// STEP 4: Margins Table
+function renderMarginTable() {
+  const tab = document.getElementById('marginTabSel').value;
+  const q = norm(document.getElementById('marginSearch').value);
+  const items = STATE[tab].filter(it => !q || norm(it.n + ' ' + it.c).includes(q)).slice(0, 100);
+  const tb = document.getElementById('marginTbody');
+  tb.innerHTML = items.map(it => {
+    const k = norm(it.n);
+    const cm = STATE.customMargins[k] ?? '';
+    const baseEff = it.cost != null ? (tab === 'bottles' ? it.cost * (1 + (STATE.config.supplierBottleSurcharge || 0)/100) : it.cost) : null;
+    const gain = (it.p != null && baseEff != null) ? (it.p - baseEff) : null;
+    return `<tr>
+      <td><input type="checkbox" ${it.active !== false ? 'checked' : ''} onchange="toggleActive('${tab}','${it.id}',this.checked)"></td>
+      <td><strong>${it.n}</strong><br><small style="color:var(--muted)">${it.c}</small></td>
+      <td>${fmt(baseEff)}</td>
+      <td><input type="number" class="num-inp" value="${cm}" placeholder="Gral" onchange="setCustomMargin('${k}', this.value)"></td>
+      <td><strong>${fmt(it.p)}</strong></td>
+      <td style="color:${gain > 0 ? 'var(--ok-txt)' : 'var(--muted)'}">${gain != null ? fmt(gain) : '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
+function toggleActive(tab, id, checked) {
+  const it = STATE[tab].find(x => x.id === id);
+  if (it) it.active = checked;
+}
+
+function setCustomMargin(key, val) {
+  if (val === '') delete STATE.customMargins[key];
+  else STATE.customMargins[key] = parseFloat(val);
+  recalcAllPrices();
+  renderMarginTable();
+}
+
+// STEP 5: Publish
+function buildExportJson() {
+  STATE.updatedAt = new Date().toISOString().slice(0, 10);
+  return JSON.stringify(STATE, null, 2);
+}
+
+function downloadDatosJson() {
+  const blob = new Blob([buildExportJson()], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'datos.json';
+  a.click();
+  showToast('datos.json descargado');
+}
+
+async function publishToGitHub() {
+  const token = document.getElementById('ghToken').value.trim();
+  const repo = document.getElementById('ghRepo').value.trim();
+  if (!token || !repo) { alert('Completá tu GitHub Token y repositorio (ej: yaipy76-Vindem/Vindem-Market)'); return; }
+
+  showToast('Publicando datos.json en GitHub...');
+  const apiUrl = `https://api.github.com/repos/${repo}/contents/datos.json`;
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+
+  try {
+    let sha = undefined;
+    const getRes = await fetch(apiUrl, { headers });
+    if (getRes.ok) {
+      const existing = await getRes.json();
+      sha = existing.sha;
+    }
+    const contentB64 = btoa(unescape(encodeURIComponent(buildExportJson())));
+    const putRes = await fetch(apiUrl, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({
+        message: `Actualizar precios Vindem Market (${STATE.updatedAt})`,
+        content: contentB64,
+        sha
+      })
+    });
+    if (!putRes.ok) {
+      const errData = await putRes.json();
+      throw new Error(errData.message || 'Error HTTP ' + putRes.status);
+    }
+    showToast('✅ ¡Publicado en GitHub! En 30-60 seg se actualiza la tienda.');
+  } catch (err) {
+    alert('Error publicando en GitHub: ' + err.message);
+  }
+}
+
+function renderAll() {
+  renderMetaTable();
+  renderMarginTable();
+}
+
+boot();
+</script>
+</body>
+</html>
+<!-- v2026-12-02 -->
