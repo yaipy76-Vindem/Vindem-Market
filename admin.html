@@ -351,36 +351,10 @@ if (sessionStorage.getItem('vm_admin_auth') === '1') {
   <!-- STEP 3: VIVINO PROMEDIO -->
   <div class="card">
     <div class="card-head">
-      <h2><span class="step-num">3</span> Bodegas y Puntaje Promedio Vivino</h2>
-      <span class="badge" id="vivSummaryBadge">0 sin puntaje / 0 total</span>
+      <h2><span class="step-num">3</span> Bodegas y Enlace a Vivino</h2>
+      <span class="badge" id="vivSummaryBadge">0 vinos</span>
     </div>
-    <p class="hint">Elegí el motor (<strong>Groq</strong> por defecto o <strong>Gemini</strong>), pegá tu clave y tocá <strong>SOLO SIN PUNTAJE</strong> o <strong>TODOS</strong>. Si la API gratuita pide pausa por límite por minuto, <strong>hace la cuenta regresiva solo y sigue automáticamente</strong> guardando el progreso en cada tanda.</p>
-
-    <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; max-width:460px;">
-      <label class="fld">Motor de IA para buscar puntajes
-        <select id="aiProviderSel" onchange="onAiProviderChange()">
-          <option value="groq" selected>Groq (API gsk_... — recomendado)</option>
-          <option value="gemini">Gemini (elige modelo disponible automáticamente)</option>
-        </select>
-      </label>
-      <input type="password" id="groqKey" placeholder="Clave API Groq gsk_... (solo en esta sesión)" oninput="SESSION_GROQ_KEY = this.value.trim()">
-      <input type="password" id="geminiKey" placeholder="Clave API Gemini (solo en esta sesión)" style="display:none;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
-    </div>
-
-    <div class="row-actions" style="margin-top:10px;">
-      <button class="btn btn-primary" id="btnVivAll" onclick="runVivinoSearch('all')">✨ TODOS</button>
-      <button class="btn btn-accent" id="btnVivNoScore" onclick="runVivinoSearch('noscore')">✨ SOLO SIN PUNTAJE</button>
-      <button class="btn btn-danger btn-sm" id="btnStopGemini" style="display:none;" onclick="stopGeminiBatch()">⏹️ Detener</button>
-    </div>
-
-    <div id="vivProgressWrap" style="display:none; margin-top:10px;">
-      <div style="background:#e9e1d7; border-radius:999px; height:10px; overflow:hidden;">
-        <div id="vivProgressBar" style="background:var(--primary); height:100%; width:0%; transition:width 0.3s;"></div>
-      </div>
-      <div id="vivProgressSub" style="font-size:11px; color:var(--muted); margin-top:4px; font-weight:600;"></div>
-    </div>
-
-    <div id="geminiStatusBox" style="display:none; margin-top:8px; padding:10px 12px; border-radius:8px; font-size:12px; font-weight:700; line-height:1.4;"></div>
+    <p class="hint">Editá la bodega o cargá el puntaje manualmente si lo deseás, y usá el enlace <strong>🔍 Vivino</strong> de cada fila para abrir la búsqueda directa de Vivino.</p>
 
     <div class="table-wrap" id="metaTableWrap">
       <table>
@@ -388,8 +362,8 @@ if (sessionStorage.getItem('vm_admin_auth') === '1') {
           <tr>
             <th>Vino</th>
             <th>Bodega limpia</th>
-            <th>Puntaje Promedio Vivino</th>
-            <th>Estado / Verificar</th>
+            <th>Puntaje Vivino</th>
+            <th>Buscar en Vivino</th>
           </tr>
         </thead>
         <tbody id="metaTbody"></tbody>
@@ -647,9 +621,7 @@ function onConfigChange() {
 
 async function boot() {
   SESSION_GH_TOKEN = '';
-  SESSION_GEMINI_KEY = '';
   document.getElementById('ghToken').value = '';
-  document.getElementById('geminiKey').value = '';
   document.getElementById('ghRepo').value = localStorage.getItem('vm_gh_repo') || 'yaipy76-Vindem/Vindem-Market';
   try {
     const res = await fetch('datos.json?t=' + Date.now(), { cache: 'no-store' });
@@ -662,7 +634,6 @@ async function boot() {
   }
   restoreMetaDraftLocal();
   syncConfigInputs();
-  if (typeof onAiProviderChange === 'function') onAiProviderChange();
   renderAll();
 }
 
@@ -1031,7 +1002,7 @@ function removeWpRow(wpIdx) {
   renderAll();
 }
 
-// STEP 3: Bodegas y Puntaje Promedio Vivino (BOTON 1: TODOS / BOTON 2: SOLO SIN PUNTAJE)
+// STEP 3: Bodegas y Enlace a Vivino
 function getAllWinesUnique() {
   const map = new Map();
   [...STATE.boxes, ...STATE.bottles].forEach(it => {
@@ -1052,9 +1023,8 @@ function hasValidVivino(w) {
 
 function renderMetaTable() {
   const all = getAllWinesUnique();
-  const noScore = all.filter(x => !hasValidVivino(x));
   const badge = document.getElementById('vivSummaryBadge');
-  if (badge) badge.textContent = `${noScore.length} sin puntaje / ${all.length} total`;
+  if (badge) badge.textContent = `${all.length} vinos`;
 
   const tb = document.getElementById('metaTbody');
   if (!all.length) {
@@ -1063,17 +1033,16 @@ function renderMetaTable() {
   }
   tb.innerHTML = all.map(w => {
     const ok = hasValidVivino(w);
-    const statusBadge = ok
-      ? `<span class="badge ok">★ ${Number(w.viv).toFixed(1)} Vivino</span>`
-      : `<span class="badge warn">Sin suficientes calificaciones</span>`;
+    const vivUrl = `https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}`;
     return `
     <tr>
       <td><strong>${w.n}</strong></td>
       <td><input type="text" class="txt-inp" value="${(w.c || '').replace(/"/g,'&quot;')}" onchange="updateMeta('${w.key}','c',this.value)"></td>
-      <td><input type="number" step="0.1" min="1" max="5" class="num-inp" style="width:86px !important;" value="${ok ? w.viv : ''}" placeholder="Ej: 4.2" onchange="updateMeta('${w.key}','viv',this.value)"></td>
-      <td>${statusBadge} <a class="btn btn-outline btn-sm" style="margin-left:6px;" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
+      <td><input type="number" step="0.1" min="1" max="5" class="num-inp" style="width:86px !important;" value="${ok ? w.viv : ''}" placeholder="—" onchange="updateMeta('${w.key}','viv',this.value)"></td>
+      <td><a class="btn btn-outline btn-sm" target="_blank" rel="noopener noreferrer" href="${vivUrl}">🔍 Vivino</a></td>
     </tr>
-  `}).join('');
+  `;
+  }).join('');
 }
 
 function updateMeta(key, field, val) {
@@ -1084,25 +1053,6 @@ function updateMeta(key, field, val) {
     if (norm(it.n) === key) it[field] = parsed;
   });
   if (field === 'viv') renderMetaTable();
-}
-
-function syncVivinoToBoxesAndBottles(key, vivVal) {
-  if (!STATE.catalogMeta[key]) STATE.catalogMeta[key] = {};
-  STATE.catalogMeta[key].viv = vivVal;
-  STATE.boxes.forEach(bx => {
-    if (norm(bx.n) === key) {
-      bx.viv = vivVal;
-      delete bx.rp; delete bx.js; delete bx.ta;
-    }
-  });
-  STATE.bottles.forEach(bt => {
-    const bKey = norm(bt.n);
-    const matchedKey = norm(bt.matchedName || '');
-    if (bKey === key || (matchedKey && matchedKey === key)) {
-      bt.viv = vivVal;
-      delete bt.rp; delete bt.js; delete bt.ta;
-    }
-  });
 }
 
 function inheritScoresFromBoxesToBottles() {
@@ -1118,41 +1068,6 @@ function inheritScoresFromBoxesToBottles() {
       bt.viv = m.viv;
     }
   });
-}
-
-function setGeminiStatus(type, msg) {
-  const box = document.getElementById('geminiStatusBox');
-  if (!box) return;
-  box.style.display = 'block';
-  if (type === 'loading') {
-    box.style.background = '#e3f2fd';
-    box.style.color = '#0d47a1';
-  } else if (type === 'ok') {
-    box.style.background = 'var(--ok-bg)';
-    box.style.color = 'var(--ok-txt)';
-  } else {
-    box.style.background = '#fdecea';
-    box.style.color = '#b02a37';
-  }
-  box.textContent = msg;
-}
-
-let GEMINI_STOP_FLAG = false;
-let DISCOVERED_GEMINI_MODELS = null;
-let ACTIVE_GROQ_MODEL = null;
-
-function onAiProviderChange() {
-  const prov = (document.getElementById('aiProviderSel')?.value || 'groq');
-  const gemInp = document.getElementById('geminiKey');
-  const grqInp = document.getElementById('groqKey');
-  if (gemInp) gemInp.style.display = prov === 'gemini' ? 'block' : 'none';
-  if (grqInp) grqInp.style.display = prov === 'groq' ? 'block' : 'none';
-  const box = document.getElementById('geminiStatusBox');
-  if (box) box.style.display = 'none';
-}
-
-function stopGeminiBatch() {
-  GEMINI_STOP_FLAG = true;
 }
 
 function saveMetaDraftLocal() {
@@ -1183,334 +1098,6 @@ function restoreMetaDraftLocal() {
     });
     inheritScoresFromBoxesToBottles();
   } catch (_) {}
-}
-
-function updateVivProgress(processed, total, extraText) {
-  const wrap = document.getElementById('vivProgressWrap');
-  const bar = document.getElementById('vivProgressBar');
-  const sub = document.getElementById('vivProgressSub');
-  if (!wrap || !bar || !sub) return;
-  wrap.style.display = 'block';
-  const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
-  bar.style.width = pct + '%';
-  sub.textContent = `${processed} de ${total} vinos (${pct}%)${extraText ? ' · ' + extraText : ''}`;
-}
-
-async function sleepWithCountdown(seconds, prefixMsg) {
-  const totalSec = Math.max(1, Math.ceil(seconds));
-  for (let rem = totalSec; rem > 0; rem--) {
-    if (GEMINI_STOP_FLAG) return;
-    setGeminiStatus('loading', `${prefixMsg} Reanudando automáticamente en ${rem}s...`);
-    await new Promise(r => setTimeout(r, 1000));
-  }
-}
-
-function parseRetrySeconds(errMsg) {
-  const m = String(errMsg || '').match(/try again in\s+([\d\.]+)\s*s/i)
-    || String(errMsg || '').match(/retry in\s+([\d\.]+)\s*s/i)
-    || String(errMsg || '').match(/(\d+(?:\.\d+)?)\s*seconds/i);
-  if (m) {
-    const val = parseFloat(m[1]);
-    if (!isNaN(val) && val > 0) return Math.min(90, Math.ceil(val) + 2);
-  }
-  return 18;
-}
-
-function isRetryableRateOrDemandError(err) {
-  const status = err?.status || 0;
-  const msg = String(err?.message || '').toLowerCase();
-  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504
-    || msg.includes('rate limit')
-    || msg.includes('quota')
-    || msg.includes('high demand')
-    || msg.includes('overloaded')
-    || msg.includes('temporarily unavailable')
-    || msg.includes('try again in')
-    || msg.includes('resource exhausted')
-    || msg.includes('too many requests');
-}
-
-function extractJsonArrayFromText(text) {
-  let raw = String(text || '').trim();
-  raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
-  const startIdx = raw.indexOf('[');
-  const endIdx = raw.lastIndexOf(']');
-  const candidate = (startIdx !== -1 && endIdx > startIdx) ? raw.slice(startIdx, endIdx + 1) : raw;
-  try {
-    const parsed = JSON.parse(candidate);
-    if (Array.isArray(parsed)) return parsed;
-    if (parsed && Array.isArray(parsed.items)) return parsed.items;
-    if (parsed && Array.isArray(parsed.wines)) return parsed.wines;
-    if (parsed && Array.isArray(parsed.results)) return parsed.results;
-    return [];
-  } catch (e) {
-    // Fallback: recover every valid {"n": "...", "viv": ...} object even if LLM cut off or broke one string
-    const recovered = [];
-    const objRe = /\{\s*"n"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"viv"\s*:\s*(null|[0-9]+(?:\.[0-9]+)?|"[^"]*")\s*\}/g;
-    let m;
-    while ((m = objRe.exec(raw)) !== null) {
-      const nameVal = m[1].replace(/\\"/g, '"').trim();
-      const rawScore = m[2].replace(/"/g, '').trim();
-      const vivVal = (rawScore === 'null' || rawScore === '') ? null : Number(rawScore);
-      recovered.push({ n: nameVal, viv: isNaN(vivVal) ? null : vivVal });
-    }
-    if (recovered.length) return recovered;
-    throw e;
-  }
-}
-
-async function listAvailableGeminiModels(key) {
-  if (Array.isArray(DISCOVERED_GEMINI_MODELS) && DISCOVERED_GEMINI_MODELS.length) {
-    return DISCOVERED_GEMINI_MODELS;
-  }
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
-  const data = await res.json();
-  if (!res.ok || data.error) {
-    const err = new Error(data.error?.message || ('HTTP ' + res.status));
-    err.status = res.status;
-    throw err;
-  }
-  const models = (data.models || [])
-    .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-    .map(m => String(m.name || '').replace(/^models\//, ''))
-    .filter(name => name && !name.includes('embedding') && !name.includes('imagen') && !name.includes('veo'));
-
-  models.sort((a, b) => {
-    const aFlash = a.includes('flash') ? 0 : 1;
-    const bFlash = b.includes('flash') ? 0 : 1;
-    if (aFlash !== bFlash) return aFlash - bFlash;
-    return b.localeCompare(a);
-  });
-
-  DISCOVERED_GEMINI_MODELS = models;
-  return models;
-}
-
-async function callGeminiModel(modelName, key, prompt) {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { responseMimeType: 'application/json' }
-    })
-  });
-  const data = await res.json();
-  if (!res.ok || data.error) {
-    const err = new Error(data.error?.message || ('HTTP ' + res.status));
-    err.status = res.status;
-    throw err;
-  }
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-  return extractJsonArrayFromText(text);
-}
-
-async function fetchGeminiBatch(key, batch) {
-  const prompt = 'Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n' +
-    batch.map(w => String(w.n || '').replace(/"/g, "'")).join('\n');
-
-  const available = await listAvailableGeminiModels(key);
-  if (!available.length) throw new Error('Tu clave de Gemini no devolvió modelos disponibles para generateContent.');
-
-  let lastErr = null;
-  for (const mName of available) {
-    try {
-      return await callGeminiModel(mName, key, prompt);
-    } catch (err) {
-      lastErr = err;
-      const msg = String(err.message || '').toLowerCase();
-      if (msg.includes('not found') || msg.includes('no longer available') || msg.includes('not supported') || msg.includes('deprecated') || err.status === 404) {
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw lastErr || new Error('Ningún modelo disponible de Gemini respondió correctamente.');
-}
-
-async function resolveGroqModel(key) {
-  if (ACTIVE_GROQ_MODEL) return ACTIVE_GROQ_MODEL;
-  const res = await fetch('https://api.groq.com/openai/v1/models', {
-    headers: { Authorization: `Bearer ${key}` }
-  });
-  const data = await res.json();
-  if (!res.ok || data.error) {
-    const err = new Error(data.error?.message || ('HTTP ' + res.status));
-    err.status = res.status;
-    throw err;
-  }
-  const ids = (data.data || [])
-    .map(m => String(m.id || ''))
-    .filter(id => id && !/whisper|guard|tts|embed|vision|orpheus|safeguard/i.test(id));
-  const preferred = ids.find(id => /llama-3\.3-70b/i.test(id))
-    || ids.find(id => /llama-3\.1-8b/i.test(id))
-    || ids.find(id => /llama-4/i.test(id))
-    || ids.find(id => !/qwen/i.test(id))
-    || ids[0];
-  if (!preferred) throw new Error('Groq no devolvió modelos disponibles.');
-  ACTIVE_GROQ_MODEL = preferred;
-  return preferred;
-}
-
-async function fetchGroqBatch(key, batch) {
-  const model = await resolveGroqModel(key);
-  const cleanNames = batch.map(w => String(w.n || '').replace(/"/g, "'")).join('\n');
-  const prompt = 'Devolvé SOLO un JSON válido con formato {"items":[{"n":"NOMBRE","viv":4.2}]} con el puntaje promedio general de Vivino (1.0 a 5.0, o null si no tiene suficientes calificaciones). No agregues texto fuera del JSON.\n' + cleanNames;
-
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      max_tokens: 1200,
-      response_format: { type: 'json_object' },
-      messages: [{ role: 'user', content: prompt }]
-    })
-  });
-  const data = await res.json();
-  if (!res.ok || data.error) {
-    const err = new Error(data.error?.message || ('HTTP ' + res.status));
-    err.status = res.status;
-    throw err;
-  }
-  const text = data.choices?.[0]?.message?.content || '{"items":[]}';
-  return extractJsonArrayFromText(text);
-}
-
-async function fetchBatchWithAutoRetry(provider, key, batch, batchNum, totalBatches, label) {
-  const provTag = provider === 'groq' ? 'Groq' : 'Gemini';
-  const maxRetries = 8;
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    if (GEMINI_STOP_FLAG) return null;
-    try {
-      return provider === 'groq'
-        ? await fetchGroqBatch(key, batch)
-        : await fetchGeminiBatch(key, batch);
-    } catch (err) {
-      if (GEMINI_STOP_FLAG) return null;
-      const isJsonErr = err instanceof SyntaxError || String(err?.message || '').toLowerCase().includes('json');
-      if ((isRetryableRateOrDemandError(err) || isJsonErr) && attempt < maxRetries) {
-        const waitSec = parseRetrySeconds(err.message);
-        await sleepWithCountdown(
-          waitSec,
-          `⏳ [${provTag} · ${label}] Límite temporal de API en tanda ${batchNum}/${totalBatches} (intento ${attempt}/${maxRetries}).`
-        );
-        continue;
-      }
-      throw err;
-    }
-  }
-  throw new Error('Se alcanzó el máximo de reintentos automáticos en esta tanda.');
-}
-
-async function runVivinoSearch(mode) {
-  const provider = (document.getElementById('aiProviderSel')?.value || 'groq');
-  const key = provider === 'groq'
-    ? (document.getElementById('groqKey')?.value || SESSION_GROQ_KEY || '').trim()
-    : (document.getElementById('geminiKey')?.value || SESSION_GEMINI_KEY || '').trim();
-
-  if (provider === 'groq') SESSION_GROQ_KEY = key;
-  else SESSION_GEMINI_KEY = key;
-
-  if (!key) {
-    setGeminiStatus('err', provider === 'groq'
-      ? '❌ Pegá tu Clave API de Groq (gsk_...) arriba para buscar los puntajes promedio de Vivino.'
-      : '❌ Pegá tu Clave API de Gemini arriba para buscar los puntajes promedio de Vivino.');
-    return;
-  }
-
-  const all = getAllWinesUnique();
-  const targetList = mode === 'noscore' ? all.filter(x => !hasValidVivino(x)) : all;
-  const label = mode === 'noscore' ? 'SOLO SIN PUNTAJE' : 'TODOS';
-  const provTag = provider === 'groq' ? 'Groq' : 'Gemini';
-
-  if (!targetList.length) {
-    setGeminiStatus('ok', `✅ No hay vinos pendientes en ${label}.`);
-    return;
-  }
-
-  GEMINI_STOP_FLAG = false;
-  const btnAll = document.getElementById('btnVivAll');
-  const btnNo = document.getElementById('btnVivNoScore');
-  const stopBtn = document.getElementById('btnStopGemini');
-  if (btnAll) btnAll.disabled = true;
-  if (btnNo) btnNo.disabled = true;
-  if (stopBtn) stopBtn.style.display = 'inline-flex';
-
-  const BATCH_SIZE = provider === 'groq' ? 12 : 15;
-  const BASE_PAUSE_SEC = provider === 'groq' ? 4 : 13;
-  const total = targetList.length;
-  const totalBatches = Math.ceil(total / BATCH_SIZE);
-  const estTotalSec = totalBatches * (BASE_PAUSE_SEC + 2);
-  let processedCount = 0;
-  let totalWithScore = 0;
-  let totalWithoutScore = 0;
-
-  updateVivProgress(0, total, `Tiempo estimado: ~${estTotalSec}s (${totalBatches} tandas)`);
-
-  try {
-    for (let i = 0; i < total; i += BATCH_SIZE) {
-      if (GEMINI_STOP_FLAG) break;
-      const batchNum = Math.floor(i / BATCH_SIZE) + 1;
-      const batch = targetList.slice(i, i + BATCH_SIZE);
-      const remBatches = totalBatches - batchNum + 1;
-      const remEstSec = remBatches * (BASE_PAUSE_SEC + 2);
-
-      setGeminiStatus('loading', `⏳ [${provTag} · ${label}] Procesando tanda ${batchNum} de ${totalBatches} (vinos ${i + 1}–${i + batch.length} de ${total}) · Restan ~${remEstSec}s...`);
-
-      const arr = await fetchBatchWithAutoRetry(provider, key, batch, batchNum, totalBatches, label);
-      if (GEMINI_STOP_FLAG || arr === null) break;
-
-      const returnedMap = new Map();
-      arr.forEach(item => {
-        if (!item || !item.n) return;
-        const k = norm(item.n);
-        if (k) returnedMap.set(k, item);
-      });
-
-      batch.forEach(w => {
-        const k = norm(w.n);
-        const item = returnedMap.get(k);
-        const rawViv = item ? item.viv : null;
-        const val = (rawViv != null && rawViv !== '' && !isNaN(Number(rawViv))) ? Number(rawViv) : null;
-        syncVivinoToBoxesAndBottles(k, val);
-        NEW_KEYS.delete(k);
-        if (val != null) totalWithScore++;
-        else totalWithoutScore++;
-      });
-
-      processedCount += batch.length;
-      saveMetaDraftLocal();
-      renderAll();
-
-      const nextRemBatches = totalBatches - batchNum;
-      const nextRemSec = nextRemBatches * (BASE_PAUSE_SEC + 2);
-      updateVivProgress(processedCount, total, nextRemBatches > 0 ? `Restan ~${nextRemSec}s` : 'Finalizado');
-
-      if (i + BATCH_SIZE < total && !GEMINI_STOP_FLAG) {
-        await sleepWithCountdown(
-          BASE_PAUSE_SEC,
-          `⏳ [${provTag} · ${label}] Tanda ${batchNum}/${totalBatches} guardada (${processedCount}/${total} listos).`
-        );
-      }
-    }
-
-    if (GEMINI_STOP_FLAG) {
-      setGeminiStatus('err', `⏹️ [${provTag} · ${label}] Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones). El avance quedó guardado.`);
-    } else {
-      setGeminiStatus('ok', `✅ [${provTag} · ${label}] ¡Listo! ${processedCount} vinos procesados (${totalWithScore} con puntaje Vivino, ${totalWithoutScore} sin suficientes calificaciones). Ahora podés ir al Paso 5 y Publicar.`);
-    }
-  } catch (err) {
-    setGeminiStatus('err', `❌ [${provTag} · ${label}] Error tras guardar ${processedCount} de ${total} vinos: ` + (err.message || err));
-  } finally {
-    if (btnAll) btnAll.disabled = false;
-    if (btnNo) btnNo.disabled = false;
-    if (stopBtn) stopBtn.style.display = 'none';
-  }
 }
 
 // STEP 4: Margins Table
@@ -1566,29 +1153,58 @@ async function publishToGitHub() {
   const token = (document.getElementById('ghToken').value || SESSION_GH_TOKEN || '').trim();
   SESSION_GH_TOKEN = token;
   document.getElementById('ghToken').value = token;
-  const repo = document.getElementById('ghRepo').value.trim();
+  const repoRaw = (document.getElementById('ghRepo').value || '').trim()
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/^\/+|\/+$/g, '');
+  document.getElementById('ghRepo').value = repoRaw;
+  localStorage.setItem('vm_gh_repo', repoRaw);
+
   const st = document.getElementById('publishStatus');
-  if (!token || !repo) { alert('Completá tu GitHub Token y repositorio (ej: yaipy76-Vindem/Vindem-Market)'); return; }
+  if (!token || !repoRaw) {
+    alert('Completá tu GitHub Token y repositorio (ej: yaipy76-Vindem/Vindem-Market)');
+    return;
+  }
 
   st.style.display = 'block';
   st.style.background = '#e3f2fd';
   st.style.color = '#0d47a1';
-  st.textContent = '⏳ Publicando datos.json en GitHub...';
-  const apiUrl = `https://api.github.com/repos/${repo}/contents/datos.json`;
-  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
+  st.textContent = '⏳ Consultando estado actual de datos.json en GitHub...';
+
+  const apiUrl = `https://api.github.com/repos/${repoRaw}/contents/datos.json`;
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: 'application/vnd.github+json',
+    'Content-Type': 'application/json'
+  };
 
   try {
     let sha = undefined;
-    const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
-    if (getRes.ok) {
-      const existing = await getRes.json();
-      sha = existing.sha;
+    const getRes = await fetch(apiUrl + '?t=' + Date.now(), { headers, cache: 'no-store' });
+    const getData = await getRes.json().catch(() => ({}));
+
+    if (getRes.ok && getData && getData.sha) {
+      sha = getData.sha;
+    } else if (getRes.status === 401 || getRes.status === 403) {
+      throw new Error(`Token sin acceso o inválido en ${repoRaw} (HTTP ${getRes.status}: ${getData.message || 'revisá permisos Contents: Read & Write y expiración del token'})`);
+    } else if (getRes.status === 404) {
+      // Podría no existir datos.json aún o no tener acceso al repo; avisamos claramente
+      if (getData && getData.message && getData.message.toLowerCase().includes('not found')) {
+        st.textContent = 'ℹ️ datos.json no figuraba en esa ruta (HTTP 404). Intentando crearlo...';
+      }
+    } else if (!getRes.ok) {
+      throw new Error(`Error leyendo datos.json en GitHub (HTTP ${getRes.status}: ${getData.message || ''})`);
     }
-    const utf8Bytes = new TextEncoder().encode(buildExportJson());
+
+    const jsonStr = buildExportJson();
+    const utf8Bytes = new TextEncoder().encode(jsonStr);
     let binStr = '';
     for (let i = 0; i < utf8Bytes.length; i++) binStr += String.fromCharCode(utf8Bytes[i]);
     const contentB64 = btoa(binStr);
-    const putRes = await fetch(apiUrl, {
+
+    st.textContent = `⏳ Subiendo datos.json (${Math.round(utf8Bytes.length / 1024)} KB) a ${repoRaw}...`;
+
+    let putRes = await fetch(apiUrl, {
       method: 'PUT',
       headers,
       body: JSON.stringify({
@@ -1597,20 +1213,42 @@ async function publishToGitHub() {
         sha
       })
     });
-    if (!putRes.ok) {
-      const errData = await putRes.json();
-      throw new Error(errData.message || 'Error HTTP ' + putRes.status);
+    let putData = await putRes.json().catch(() => ({}));
+
+    // Si hubo conflicto de SHA (409 o 422 por SHA desactualizado), re-leer el SHA actual una vez y reintentar
+    if (!putRes.ok && (putRes.status === 409 || (putData && /sha/i.test(putData.message || '')))) {
+      const retryGet = await fetch(apiUrl + '?t=' + Date.now(), { headers, cache: 'no-store' });
+      const retryData = await retryGet.json().catch(() => ({}));
+      if (retryGet.ok && retryData && retryData.sha) {
+        putRes = await fetch(apiUrl, {
+          method: 'PUT',
+          headers,
+          body: JSON.stringify({
+            message: `Actualizar precios Vindem Market (${STATE.updatedAt})`,
+            content: contentB64,
+            sha: retryData.sha
+          })
+        });
+        putData = await putRes.json().catch(() => ({}));
+      }
     }
-    const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+
+    if (!putRes.ok) {
+      const detail = putData && putData.message ? putData.message : ('HTTP ' + putRes.status);
+      throw new Error(`${detail} (HTTP ${putRes.status} en ${repoRaw})`);
+    }
+
+    const hora = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const commitSha = putData?.commit?.sha ? putData.commit.sha.slice(0, 7) : '';
     st.style.background = 'var(--ok-bg)';
     st.style.color = 'var(--ok-txt)';
-    st.textContent = `✅ ¡Publicado en GitHub a las ${hora}! En 30-60 seg ya se ve en la tienda.`;
+    st.textContent = `✅ ¡Publicado en GitHub a las ${hora}!${commitSha ? ' Commit ' + commitSha + '.' : ''} En 30-60 seg ya se ve en la tienda.`;
     showToast('✅ ¡Publicado en GitHub!');
   } catch (err) {
     st.style.background = '#fdecea';
     st.style.color = '#b02a37';
-    st.textContent = '❌ Error: ' + err.message;
-    alert('Error publicando en GitHub: ' + err.message);
+    st.textContent = '❌ Error al publicar: ' + (err.message || err);
+    alert('Error publicando en GitHub: ' + (err.message || err));
   }
 }
 
