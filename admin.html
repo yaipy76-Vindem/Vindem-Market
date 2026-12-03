@@ -184,7 +184,7 @@
 <header>
   <div>
     <h1>Vindem Market — Panel de Control</h1>
-    <small>Carga semanal de Excel + WhatsApp de botellas sueltas + Márgenes + Publicación</small>
+    <small>Carga semanal de Excel + WhatsApp de botellas sueltas + Márgenes + Publicación · <strong>v9 (Barrido automático completo)</strong></small>
   </div>
   <div class="status-pill" id="loadStatus">Cargando datos.json...</div>
 </header>
@@ -241,17 +241,14 @@
   <div class="card">
     <div class="card-head">
       <h2><span class="step-num">3</span> Bodegas y Puntaje Promedio Vivino</h2>
-      <div class="tab-pills">
-        <button class="tab-pill active" id="fltNew" onclick="setMetaFilter('new')">🆕 Nuevos (<span id="cntNew">0</span>)</button>
-        <button class="tab-pill" id="fltNoViv" onclick="setMetaFilter('noviv')">Sin puntaje (<span id="cntNoViv">0</span>)</button>
-        <button class="tab-pill" id="fltAllMeta" onclick="setMetaFilter('all')">Todos</button>
-      </div>
+      <span class="badge" id="vivTotalBadge">0 vinos</span>
     </div>
-    <p class="hint">Si un vino no tiene puntaje en Vivino, queda vacío y se marca como <strong>Sin suficientes calificaciones</strong>.</p>
+    <p class="hint">Al tocar el botón, recorre automáticamente todo el catálogo en tandas de 30 hasta cubrir todos los vinos. Si un vino no tiene puntaje en Vivino, queda como <strong>Sin suficientes calificaciones</strong>.</p>
 
     <div class="row-actions" style="margin-top:10px;">
-      <input type="password" id="geminiKey" placeholder="Clave API Gemini (opcional, solo en esta sesión)" style="max-width:340px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
-      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Buscar Vivino</button>
+      <input type="password" id="geminiKey" placeholder="Clave API Gemini (solo en esta sesión)" style="max-width:340px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
+      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Actualizar Vivino (todos)</button>
+      <button class="btn btn-danger btn-sm" id="btnStopGemini" style="display:none;" onclick="stopGeminiBatch()">⏹️ Detener</button>
     </div>
 
     <div id="geminiStatusBox" style="display:none; margin-top:8px; padding:8px 12px; border-radius:8px; font-size:12px; font-weight:700;"></div>
@@ -841,47 +838,40 @@ function removeWpRow(wpIdx) {
   renderAll();
 }
 
-// STEP 3: Meta / New Wines / Vivino
+// STEP 3: Meta / Bodegas / Puntaje Promedio Vivino (todos en tandas automáticas de 30)
 function getAllWinesUnique() {
   const map = new Map();
-  [...STATE.bottles, ...STATE.boxes].forEach(it => {
+  [...STATE.boxes, ...STATE.bottles].forEach(it => {
     const k = norm(it.n);
-    if (!map.has(k)) map.set(k, { key: k, n: it.n, c: it.c, viv: it.viv, rp: it.rp, js: it.js, ta: it.ta, isNew: NEW_KEYS.has(k) });
+    if (!map.has(k)) map.set(k, { key: k, n: it.n, c: it.c, viv: it.viv, isNew: NEW_KEYS.has(k) });
   });
   return [...map.values()];
 }
 
-function setMetaFilter(f) {
-  metaFilter = f;
-  ['fltNew', 'fltNoViv', 'fltAllMeta'].forEach(id => document.getElementById(id).classList.remove('active'));
-  document.getElementById(f === 'new' ? 'fltNew' : f === 'noviv' ? 'fltNoViv' : 'fltAllMeta').classList.add('active');
-  renderMetaTable();
-}
-
 function renderMetaTable() {
   const all = getAllWinesUnique();
-  const news = all.filter(x => x.isNew);
-  const noViv = all.filter(x => !x.viv);
-  document.getElementById('cntNew').textContent = news.length;
-  document.getElementById('cntNoViv').textContent = noViv.length;
+  const badge = document.getElementById('vivTotalBadge');
+  const withViv = all.filter(x => x.viv != null && x.viv !== '').length;
+  if (badge) badge.textContent = `${withViv}/${all.length} con Vivino`;
 
-  let list = metaFilter === 'new' ? news : metaFilter === 'noviv' ? noViv : all;
   const tb = document.getElementById('metaTbody');
-  if (!list.length) {
-    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">No hay vinos en esta vista.</td></tr>`;
+  if (!all.length) {
+    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">Cargá primero el Excel del proveedor.</td></tr>`;
     return;
   }
-  tb.innerHTML = list.slice(0, 120).map(w => `
+  tb.innerHTML = all.map(w => {
+    const hasScore = w.viv != null && w.viv !== '' && !isNaN(Number(w.viv));
+    const statusBadge = hasScore
+      ? `<span class="badge ok">★ ${Number(w.viv).toFixed(1)} Vivino</span>`
+      : `<span class="badge warn">Sin suficientes calificaciones</span>`;
+    return `
     <tr class="${w.isNew ? 'row-new' : ''}">
       <td>${w.isNew ? '<span class="badge new">NUEVO</span> ' : ''}<strong>${w.n}</strong></td>
       <td><input type="text" class="txt-inp" value="${(w.c || '').replace(/"/g,'&quot;')}" onchange="updateMeta('${w.key}','c',this.value)"></td>
-      <td><input type="number" step="0.1" class="num-inp" value="${w.viv ?? ''}" placeholder="4.3" onchange="updateMeta('${w.key}','viv',this.value)"></td>
-      <td><input type="number" class="num-inp" value="${w.rp ?? ''}" placeholder="93" onchange="updateMeta('${w.key}','rp',this.value)"></td>
-      <td><input type="number" class="num-inp" value="${w.js ?? ''}" placeholder="94" onchange="updateMeta('${w.key}','js',this.value)"></td>
-      <td><input type="number" class="num-inp" value="${w.ta ?? ''}" placeholder="93" onchange="updateMeta('${w.key}','ta',this.value)"></td>
-      <td><a class="btn btn-outline btn-sm" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
+      <td><input type="number" step="0.1" min="1" max="5" class="num-inp" style="width:86px !important;" value="${hasScore ? w.viv : ''}" placeholder="Ej: 4.2" onchange="updateMeta('${w.key}','viv',this.value)"></td>
+      <td>${statusBadge} <a class="btn btn-outline btn-sm" style="margin-left:6px;" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
     </tr>
-  `).join('');
+  `}).join('');
 }
 
 function updateMeta(key, field, val) {
@@ -891,24 +881,24 @@ function updateMeta(key, field, val) {
   [...STATE.bottles, ...STATE.boxes].forEach(it => {
     if (norm(it.n) === key) it[field] = parsed;
   });
+  if (field === 'viv') renderMetaTable();
 }
 
-function syncScoresToBottlesAndMeta(key, scores) {
+function syncVivinoToBoxesAndBottles(key, vivVal) {
   if (!STATE.catalogMeta[key]) STATE.catalogMeta[key] = {};
-  ['viv', 'rp', 'js', 'ta'].forEach(f => {
-    if (scores[f] != null) STATE.catalogMeta[key][f] = scores[f];
-  });
-  const m = STATE.catalogMeta[key];
+  STATE.catalogMeta[key].viv = vivVal;
   STATE.boxes.forEach(bx => {
     if (norm(bx.n) === key) {
-      ['viv', 'rp', 'js', 'ta'].forEach(f => { if (m[f] != null) bx[f] = m[f]; });
+      bx.viv = vivVal;
+      delete bx.rp; delete bx.js; delete bx.ta;
     }
   });
   STATE.bottles.forEach(bt => {
     const bKey = norm(bt.n);
     const matchedKey = norm(bt.matchedName || '');
     if (bKey === key || (matchedKey && matchedKey === key)) {
-      ['viv', 'rp', 'js', 'ta'].forEach(f => { if (m[f] != null) bt[f] = m[f]; });
+      bt.viv = vivVal;
+      delete bt.rp; delete bt.js; delete bt.ta;
     }
   });
 }
@@ -918,71 +908,10 @@ function inheritScoresFromBoxesToBottles() {
     const k = norm(bt.n);
     const mk = norm(bt.matchedName || '');
     const boxMatch = STATE.boxes.find(bx => norm(bx.n) === k || (mk && norm(bx.n) === mk));
-    if (boxMatch) {
-      ['viv', 'rp', 'js', 'ta'].forEach(f => {
-        if (boxMatch[f] != null && bt[f] == null) bt[f] = boxMatch[f];
-      });
+    if (boxMatch && boxMatch.viv != null && bt.viv == null) {
+      bt.viv = boxMatch.viv;
     }
   });
-}
-
-function getAllWinesForScores() {
-  const map = new Map();
-  [...STATE.boxes, ...STATE.bottles].forEach(it => {
-    const k = norm(it.n);
-    if (!map.has(k)) map.set(k, it);
-  });
-  return [...map.values()];
-}
-
-function getTargetWinesForAI() {
-  const all = getAllWinesForScores();
-  if (metaFilter === 'new') return all.filter(x => NEW_KEYS.has(norm(x.n))).slice(0, 50);
-  if (metaFilter === 'noviv') return all.filter(x => x.viv == null).slice(0, 50);
-  return all.slice(0, 50);
-}
-
-function copyNewForAI() {
-  const list = getTargetWinesForAI();
-  if (!list.length) { showToast('No hay vinos para consultar en esta vista'); return; }
-  const prompt = `Buscá SOLO las puntuaciones de Vivino (viv) y los 3 críticos (rp = Robert Parker, js = James Suckling, ta = Tim Atkin) para estos vinos. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2,"rp":92,"js":93,"ta":92}. Usá null si no hay puntaje disponible.\n\nVinos:\n` +
-    list.map(w => `- ${w.n}`).join('\n');
-  navigator.clipboard.writeText(prompt).then(() => showToast(`Copiados ${list.length} vinos (solo Vivino y 3 críticos)`));
-}
-
-function togglePasteAI() {
-  const b = document.getElementById('pasteAiBox');
-  b.style.display = b.style.display === 'none' ? 'block' : 'none';
-}
-
-function applyAIArray(arr) {
-  let applied = 0;
-  arr.forEach(item => {
-    const k = norm(item.n);
-    if (!k) return;
-    const scores = {
-      viv: item.viv != null && item.viv !== '' ? Number(item.viv) : null,
-      rp: item.rp != null && item.rp !== '' ? Number(item.rp) : null,
-      js: item.js != null && item.js !== '' ? Number(item.js) : null,
-      ta: item.ta != null && item.ta !== '' ? Number(item.ta) : null
-    };
-    syncScoresToBottlesAndMeta(k, scores);
-    NEW_KEYS.delete(k);
-    applied++;
-  });
-  renderAll();
-  showToast(`Actualizados puntajes (Vivino y 3 críticos) en ${applied} vinos`);
-}
-
-function applyAIJson() {
-  try {
-    let txt = document.getElementById('aiJsonInput').value.trim();
-    const m = txt.match(/\[[\s\S]*\]/);
-    if (m) txt = m[0];
-    const arr = JSON.parse(txt);
-    applyAIArray(arr);
-    togglePasteAI();
-  } catch (e) { alert('No pude leer el JSON. Asegurate de pegar el bloque [...] completo.'); }
 }
 
 function setGeminiStatus(type, msg) {
@@ -1002,52 +931,109 @@ function setGeminiStatus(type, msg) {
   box.textContent = msg;
 }
 
+let GEMINI_STOP_FLAG = false;
+
+function stopGeminiBatch() {
+  GEMINI_STOP_FLAG = true;
+}
+
+async function fetchGeminiBatch30(key, batch) {
+  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (sin importar añada puntual, usá el promedio general del vino en Vivino). Si no tiene suficientes calificaciones o no figura en Vivino, devolvé null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
+    batch.map(w => w.n).join('\n');
+
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { responseMimeType: 'application/json' }
+    })
+  });
+  const data = await res.json();
+  if (!res.ok || data.error) {
+    throw new Error(data.error?.message || ('HTTP ' + res.status));
+  }
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
+  let cleanJson = text.trim();
+  const m = cleanJson.match(/\[[\s\S]*\]/);
+  if (m) cleanJson = m[0];
+  const arr = JSON.parse(cleanJson);
+  return Array.isArray(arr) ? arr : [];
+}
+
 async function autoFillWithGemini() {
   const key = (document.getElementById('geminiKey').value || SESSION_GEMINI_KEY || '').trim();
   SESSION_GEMINI_KEY = key;
   if (!key) {
-    setGeminiStatus('err', '❌ Falta la Gemini API Key: pegala arriba o usá "Copiar lista (modo manual sin API)".');
-    return;
-  }
-  const list = getTargetWinesForAI().slice(0, 30);
-  if (!list.length) {
-    setGeminiStatus('err', '⚠️ No hay vinos en este filtro. Probá cambiar arriba a "Sin Vivino" o "Todos".');
+    setGeminiStatus('err', '❌ Pegá tu Clave API Gemini arriba para buscar los puntajes promedio de Vivino.');
     return;
   }
 
+  const all = getAllWinesUnique();
+  if (!all.length) {
+    setGeminiStatus('err', '⚠️ No hay vinos cargados. Cargá primero el Excel del proveedor en el Paso 1.');
+    return;
+  }
+
+  GEMINI_STOP_FLAG = false;
   const btn = document.getElementById('btnAutoGemini');
+  const stopBtn = document.getElementById('btnStopGemini');
   if (btn) btn.disabled = true;
-  setGeminiStatus('loading', `⏳ Procesando: enviando ${list.length} vinos a Gemini para buscar Vivino, RP, JS y TA...`);
+  if (stopBtn) stopBtn.style.display = 'inline-flex';
 
-  const prompt = `Buscá SOLO las puntuaciones de Vivino (viv) y los 3 críticos (rp = Robert Parker, js = James Suckling, ta = Tim Atkin) para estos vinos. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2,"rp":92,"js":93,"ta":92}. Poné null donde no exista puntaje.\n` +
-    list.map(w => w.n).join('\n');
+  const BATCH_SIZE = 30;
+  const total = all.length;
+  const totalBatches = Math.ceil(total / BATCH_SIZE);
+  let processedCount = 0;
+  let totalWithScore = 0;
+  let totalWithoutScore = 0;
+
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' }
-      })
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) {
-      const apiMsg = data.error?.message || ('HTTP ' + res.status);
-      setGeminiStatus('err', '❌ Gemini respondió con error: ' + apiMsg);
-      return;
+    for (let i = 0; i < total; i += BATCH_SIZE) {
+      if (GEMINI_STOP_FLAG) break;
+      const batchNum = Math.floor(i / BATCH_SIZE) + 1;
+      const batch = all.slice(i, i + BATCH_SIZE);
+
+      setGeminiStatus('loading', `⏳ Tanda ${batchNum} de ${totalBatches}: procesando vinos ${i + 1}–${i + batch.length} de ${total}...`);
+
+      const arr = await fetchGeminiBatch30(key, batch);
+
+      const returnedMap = new Map();
+      arr.forEach(item => {
+        if (!item || !item.n) return;
+        const k = norm(item.n);
+        if (k) returnedMap.set(k, item);
+      });
+
+      batch.forEach(w => {
+        const k = norm(w.n);
+        const item = returnedMap.get(k);
+        const rawViv = item ? item.viv : null;
+        const val = (rawViv != null && rawViv !== '' && !isNaN(Number(rawViv))) ? Number(rawViv) : null;
+        syncVivinoToBoxesAndBottles(k, val);
+        NEW_KEYS.delete(k);
+        if (val != null) totalWithScore++;
+        else totalWithoutScore++;
+      });
+
+      processedCount += batch.length;
+      renderAll();
+
+      if (i + BATCH_SIZE < total && !GEMINI_STOP_FLAG) {
+        await new Promise(r => setTimeout(r, 400));
+      }
     }
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-    let cleanJson = text.trim();
-    const m = cleanJson.match(/\[[\s\S]*\]/);
-    if (m) cleanJson = m[0];
-    const arr = JSON.parse(cleanJson);
-    applyAIArray(arr);
-    const conViv = arr.filter(x => x && x.viv != null).length;
-    setGeminiStatus('ok', `✅ Listo: se procesaron ${arr.length} vinos (${conViv} con puntaje de Vivino cargado en la tabla de abajo).`);
+
+    if (GEMINI_STOP_FLAG) {
+      setGeminiStatus('err', `⏹️ Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
+    } else {
+      setGeminiStatus('ok', `✅ ¡Completo! Se cubrieron los ${total} vinos en ${totalBatches} tandas de 30 (${totalWithScore} con Puntaje Promedio Vivino y ${totalWithoutScore} sin suficientes calificaciones).`);
+    }
   } catch (err) {
-    setGeminiStatus('err', '❌ Falló el proceso con Gemini: ' + (err.message || err));
+    setGeminiStatus('err', `❌ Error en tanda (procesados ${processedCount} de ${total}): ` + (err.message || err));
   } finally {
     if (btn) btn.disabled = false;
+    if (stopBtn) stopBtn.style.display = 'none';
   }
 }
 
