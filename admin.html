@@ -173,7 +173,7 @@
     <input type="text" name="username" value="vindem-admin" autocomplete="username" style="display:none;">
     <div style="display:flex; gap:6px; align-items:center; margin-bottom:10px;">
       <input type="password" id="adminPassInput" placeholder="Contraseña" autocomplete="current-password" required style="flex:1;">
-      <button type="button" id="togglePassBtn" class="btn btn-outline btn-sm" style="min-width:68px; justify-content:center; flex-shrink:0;" onclick="toggleAdminPassVis()">👁️ Ver</button>
+      <button type="button" class="btn btn-outline btn-sm" onclick="toggleAdminPassVis()" title="Mostrar/ocultar contraseña">👁️</button>
     </div>
     <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Ingresar</button>
     <div class="auth-err" id="authErr">Contraseña incorrecta</div>
@@ -203,7 +203,7 @@
     <div class="drop-zone" id="dropZone" onclick="document.getElementById('excelFile').click()">
       <input type="file" id="excelFile" accept=".xlsx,.xls" onchange="handleExcelUpload(event)">
       <strong>📥 Tocá acá o arrastrá el Excel crudo del proveedor (.xlsx)</strong>
-      <p class="hint">Lee precios nuevos, corrige bodegas automáticamente, conserva bodegas y puntajes promedio Vivino y detecta vinos nuevos.</p>
+      <p class="hint">Lee precios nuevos, corrige bodegas automáticamente, conserva tus puntajes de Vivino/críticos y detecta vinos nuevos.</p>
     </div>
     <div class="stats-bar" id="excelStats"></div>
   </div>
@@ -247,11 +247,11 @@
         <button class="tab-pill" id="fltAllMeta" onclick="setMetaFilter('all')">Todos</button>
       </div>
     </div>
-    <p class="hint">Los vinos conocidos conservan su bodega y puntaje promedio Vivino. Si un vino no tiene puntaje o no tiene suficientes calificaciones en Vivino, se muestra <strong>Sin suficientes calificaciones</strong> (o dejalo vacío).</p>
+    <p class="hint">Si un vino no tiene puntaje en Vivino, queda vacío y se marca como <strong>Sin suficientes calificaciones</strong>.</p>
 
     <div class="row-actions" style="margin-top:10px;">
-      <input type="password" id="geminiKey" placeholder="Pegá tu Gemini API Key acá (solo en memoria en esta pestaña)" style="max-width:380px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
-      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Buscar Puntaje Promedio Vivino</button>
+      <input type="password" id="geminiKey" placeholder="Clave API Gemini (opcional, solo en esta sesión)" style="max-width:340px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
+      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Buscar Vivino</button>
     </div>
 
     <div id="geminiStatusBox" style="display:none; margin-top:8px; padding:8px 12px; border-radius:8px; font-size:12px; font-weight:700;"></div>
@@ -644,7 +644,7 @@ function parseSupplierRows(rows, filename) {
       const meta = STATE.catalogMeta[k];
       if (!meta) {
         NEW_KEYS.add(k);
-        STATE.catalogMeta[k] = { c: resolveWinery(name, curRawCat), viv: null };
+        STATE.catalogMeta[k] = { c: resolveWinery(name, curRawCat), viv: null, rp: null, js: null, ta: null };
       }
       const mObj = STATE.catalogMeta[k];
       newBoxes.push({
@@ -656,6 +656,9 @@ function parseSupplierRows(rows, filename) {
         box,
         note,
         viv: mObj.viv ?? null,
+        rp: mObj.rp ?? null,
+        js: mObj.js ?? null,
+        ta: mObj.ta ?? null,
         active: true
       });
     } else {
@@ -758,7 +761,7 @@ function parseWhatsApp() {
       NEW_KEYS.add(k);
       STATE.catalogMeta[k] = {
         c: meta.c || (matched ? match.item.c : resolveWinery(clean, 'Otros')),
-        viv: meta.viv ?? null
+        viv: meta.viv ?? null, rp: meta.rp ?? null, js: meta.js ?? null, ta: meta.ta ?? null
       };
     }
     const cost = matched ? match.item.cost : null;
@@ -769,6 +772,9 @@ function parseWhatsApp() {
       cost,
       p: calcPrice(cost, 'bottles', k),
       viv: STATE.catalogMeta[k].viv ?? null,
+      rp: STATE.catalogMeta[k].rp ?? null,
+      js: STATE.catalogMeta[k].js ?? null,
+      ta: STATE.catalogMeta[k].ta ?? null,
       matchedName: matched ? match.item.n : '',
       matchScore: match ? match.score : 0,
       active: true
@@ -815,7 +821,7 @@ function linkWpToBox(wpIdx, boxIdx) {
   b.cost = bx.cost;
   b.c = bx.c;
   b.matchedName = bx.n;
-  if (bx.viv != null && b.viv == null) { b.viv = bx.viv; }
+  if (bx.viv && !b.viv) { b.viv = bx.viv; b.rp = bx.rp; b.js = bx.js; b.ta = bx.ta; }
   b.p = calcPrice(b.cost, 'bottles', norm(b.n));
   renderWpTable();
   renderMarginTable();
@@ -835,12 +841,12 @@ function removeWpRow(wpIdx) {
   renderAll();
 }
 
-// STEP 3: Meta / New Wines / Puntaje Promedio Vivino
+// STEP 3: Meta / New Wines / Vivino
 function getAllWinesUnique() {
   const map = new Map();
-  [...STATE.boxes, ...STATE.bottles].forEach(it => {
+  [...STATE.bottles, ...STATE.boxes].forEach(it => {
     const k = norm(it.n);
-    if (!map.has(k)) map.set(k, { key: k, n: it.n, c: it.c, viv: it.viv, isNew: NEW_KEYS.has(k) });
+    if (!map.has(k)) map.set(k, { key: k, n: it.n, c: it.c, viv: it.viv, rp: it.rp, js: it.js, ta: it.ta, isNew: NEW_KEYS.has(k) });
   });
   return [...map.values()];
 }
@@ -855,29 +861,27 @@ function setMetaFilter(f) {
 function renderMetaTable() {
   const all = getAllWinesUnique();
   const news = all.filter(x => x.isNew);
-  const noViv = all.filter(x => x.viv == null || x.viv === '');
+  const noViv = all.filter(x => !x.viv);
   document.getElementById('cntNew').textContent = news.length;
   document.getElementById('cntNoViv').textContent = noViv.length;
 
   let list = metaFilter === 'new' ? news : metaFilter === 'noviv' ? noViv : all;
   const tb = document.getElementById('metaTbody');
   if (!list.length) {
-    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">No hay vinos en esta vista.</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--muted);">No hay vinos en esta vista.</td></tr>`;
     return;
   }
-  tb.innerHTML = list.slice(0, 120).map(w => {
-    const hasScore = w.viv != null && w.viv !== '' && !isNaN(Number(w.viv));
-    const statusBadge = hasScore
-      ? `<span class="badge ok">★ ${Number(w.viv).toFixed(1)} Vivino</span>`
-      : `<span class="badge warn">Sin suficientes calificaciones</span>`;
-    return `
+  tb.innerHTML = list.slice(0, 120).map(w => `
     <tr class="${w.isNew ? 'row-new' : ''}">
       <td>${w.isNew ? '<span class="badge new">NUEVO</span> ' : ''}<strong>${w.n}</strong></td>
       <td><input type="text" class="txt-inp" value="${(w.c || '').replace(/"/g,'&quot;')}" onchange="updateMeta('${w.key}','c',this.value)"></td>
-      <td><input type="number" step="0.1" min="1" max="5" class="num-inp" style="width:86px !important;" value="${hasScore ? w.viv : ''}" placeholder="Ej: 4.2" onchange="updateMeta('${w.key}','viv',this.value)"></td>
-      <td>${statusBadge} <a class="btn btn-outline btn-sm" style="margin-left:6px;" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
+      <td><input type="number" step="0.1" class="num-inp" value="${w.viv ?? ''}" placeholder="4.3" onchange="updateMeta('${w.key}','viv',this.value)"></td>
+      <td><input type="number" class="num-inp" value="${w.rp ?? ''}" placeholder="93" onchange="updateMeta('${w.key}','rp',this.value)"></td>
+      <td><input type="number" class="num-inp" value="${w.js ?? ''}" placeholder="94" onchange="updateMeta('${w.key}','js',this.value)"></td>
+      <td><input type="number" class="num-inp" value="${w.ta ?? ''}" placeholder="93" onchange="updateMeta('${w.key}','ta',this.value)"></td>
+      <td><a class="btn btn-outline btn-sm" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
     </tr>
-  `}).join('');
+  `).join('');
 }
 
 function updateMeta(key, field, val) {
@@ -887,24 +891,24 @@ function updateMeta(key, field, val) {
   [...STATE.bottles, ...STATE.boxes].forEach(it => {
     if (norm(it.n) === key) it[field] = parsed;
   });
-  if (field === 'viv') renderMetaTable();
 }
 
-function syncVivinoToBoxesAndBottles(key, vivVal) {
+function syncScoresToBottlesAndMeta(key, scores) {
   if (!STATE.catalogMeta[key]) STATE.catalogMeta[key] = {};
-  STATE.catalogMeta[key].viv = vivVal;
+  ['viv', 'rp', 'js', 'ta'].forEach(f => {
+    if (scores[f] != null) STATE.catalogMeta[key][f] = scores[f];
+  });
+  const m = STATE.catalogMeta[key];
   STATE.boxes.forEach(bx => {
     if (norm(bx.n) === key) {
-      bx.viv = vivVal;
-      delete bx.rp; delete bx.js; delete bx.ta;
+      ['viv', 'rp', 'js', 'ta'].forEach(f => { if (m[f] != null) bx[f] = m[f]; });
     }
   });
   STATE.bottles.forEach(bt => {
     const bKey = norm(bt.n);
     const matchedKey = norm(bt.matchedName || '');
     if (bKey === key || (matchedKey && matchedKey === key)) {
-      bt.viv = vivVal;
-      delete bt.rp; delete bt.js; delete bt.ta;
+      ['viv', 'rp', 'js', 'ta'].forEach(f => { if (m[f] != null) bt[f] = m[f]; });
     }
   });
 }
@@ -914,17 +918,71 @@ function inheritScoresFromBoxesToBottles() {
     const k = norm(bt.n);
     const mk = norm(bt.matchedName || '');
     const boxMatch = STATE.boxes.find(bx => norm(bx.n) === k || (mk && norm(bx.n) === mk));
-    if (boxMatch && boxMatch.viv != null && bt.viv == null) {
-      bt.viv = boxMatch.viv;
+    if (boxMatch) {
+      ['viv', 'rp', 'js', 'ta'].forEach(f => {
+        if (boxMatch[f] != null && bt[f] == null) bt[f] = boxMatch[f];
+      });
     }
   });
 }
 
+function getAllWinesForScores() {
+  const map = new Map();
+  [...STATE.boxes, ...STATE.bottles].forEach(it => {
+    const k = norm(it.n);
+    if (!map.has(k)) map.set(k, it);
+  });
+  return [...map.values()];
+}
+
 function getTargetWinesForAI() {
-  const all = getAllWinesUnique();
-  if (metaFilter === 'new') return all.filter(x => x.isNew).slice(0, 40);
-  if (metaFilter === 'noviv') return all.filter(x => x.viv == null || x.viv === '').slice(0, 40);
-  return all.slice(0, 40);
+  const all = getAllWinesForScores();
+  if (metaFilter === 'new') return all.filter(x => NEW_KEYS.has(norm(x.n))).slice(0, 50);
+  if (metaFilter === 'noviv') return all.filter(x => x.viv == null).slice(0, 50);
+  return all.slice(0, 50);
+}
+
+function copyNewForAI() {
+  const list = getTargetWinesForAI();
+  if (!list.length) { showToast('No hay vinos para consultar en esta vista'); return; }
+  const prompt = `Buscá SOLO las puntuaciones de Vivino (viv) y los 3 críticos (rp = Robert Parker, js = James Suckling, ta = Tim Atkin) para estos vinos. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2,"rp":92,"js":93,"ta":92}. Usá null si no hay puntaje disponible.\n\nVinos:\n` +
+    list.map(w => `- ${w.n}`).join('\n');
+  navigator.clipboard.writeText(prompt).then(() => showToast(`Copiados ${list.length} vinos (solo Vivino y 3 críticos)`));
+}
+
+function togglePasteAI() {
+  const b = document.getElementById('pasteAiBox');
+  b.style.display = b.style.display === 'none' ? 'block' : 'none';
+}
+
+function applyAIArray(arr) {
+  let applied = 0;
+  arr.forEach(item => {
+    const k = norm(item.n);
+    if (!k) return;
+    const scores = {
+      viv: item.viv != null && item.viv !== '' ? Number(item.viv) : null,
+      rp: item.rp != null && item.rp !== '' ? Number(item.rp) : null,
+      js: item.js != null && item.js !== '' ? Number(item.js) : null,
+      ta: item.ta != null && item.ta !== '' ? Number(item.ta) : null
+    };
+    syncScoresToBottlesAndMeta(k, scores);
+    NEW_KEYS.delete(k);
+    applied++;
+  });
+  renderAll();
+  showToast(`Actualizados puntajes (Vivino y 3 críticos) en ${applied} vinos`);
+}
+
+function applyAIJson() {
+  try {
+    let txt = document.getElementById('aiJsonInput').value.trim();
+    const m = txt.match(/\[[\s\S]*\]/);
+    if (m) txt = m[0];
+    const arr = JSON.parse(txt);
+    applyAIArray(arr);
+    togglePasteAI();
+  } catch (e) { alert('No pude leer el JSON. Asegurate de pegar el bloque [...] completo.'); }
 }
 
 function setGeminiStatus(type, msg) {
@@ -948,23 +1006,23 @@ async function autoFillWithGemini() {
   const key = (document.getElementById('geminiKey').value || SESSION_GEMINI_KEY || '').trim();
   SESSION_GEMINI_KEY = key;
   if (!key) {
-    setGeminiStatus('err', '❌ Pegá tu Gemini API Key arriba para buscar los puntajes promedio de Vivino.');
+    setGeminiStatus('err', '❌ Falta la Gemini API Key: pegala arriba o usá "Copiar lista (modo manual sin API)".');
     return;
   }
-  const list = getTargetWinesForAI();
+  const list = getTargetWinesForAI().slice(0, 30);
   if (!list.length) {
-    setGeminiStatus('err', '⚠️ No hay vinos en este filtro. Cambiá arriba a "Sin puntaje" o "Todos".');
+    setGeminiStatus('err', '⚠️ No hay vinos en este filtro. Probá cambiar arriba a "Sin Vivino" o "Todos".');
     return;
   }
 
   const btn = document.getElementById('btnAutoGemini');
   if (btn) btn.disabled = true;
-  setGeminiStatus('loading', `⏳ Buscando Puntaje Promedio Vivino para ${list.length} vinos...`);
+  setGeminiStatus('loading', `⏳ Procesando: enviando ${list.length} vinos a Gemini para buscar Vivino, RP, JS y TA...`);
 
-  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (sin importar añada puntual, usá el promedio general del vino en Vivino). Si no tiene suficientes calificaciones o no figura en Vivino, devolvé null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
+  const prompt = `Buscá SOLO las puntuaciones de Vivino (viv) y los 3 críticos (rp = Robert Parker, js = James Suckling, ta = Tim Atkin) para estos vinos. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2,"rp":92,"js":93,"ta":92}. Poné null donde no exista puntaje.\n` +
     list.map(w => w.n).join('\n');
   try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`, {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -975,7 +1033,7 @@ async function autoFillWithGemini() {
     const data = await res.json();
     if (!res.ok || data.error) {
       const apiMsg = data.error?.message || ('HTTP ' + res.status);
-      setGeminiStatus('err', '❌ Error de Gemini: ' + apiMsg);
+      setGeminiStatus('err', '❌ Gemini respondió con error: ' + apiMsg);
       return;
     }
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
@@ -983,22 +1041,11 @@ async function autoFillWithGemini() {
     const m = cleanJson.match(/\[[\s\S]*\]/);
     if (m) cleanJson = m[0];
     const arr = JSON.parse(cleanJson);
-
-    let withScore = 0;
-    let withoutScore = 0;
-    arr.forEach(item => {
-      const k = norm(item.n);
-      if (!k) return;
-      const val = (item.viv != null && item.viv !== '' && !isNaN(Number(item.viv))) ? Number(item.viv) : null;
-      syncVivinoToBoxesAndBottles(k, val);
-      NEW_KEYS.delete(k);
-      if (val != null) withScore++;
-      else withoutScore++;
-    });
-    renderAll();
-    setGeminiStatus('ok', `✅ Listo: ${withScore} vinos con Puntaje Promedio Vivino cargado y ${withoutScore} marcados como "Sin suficientes calificaciones".`);
+    applyAIArray(arr);
+    const conViv = arr.filter(x => x && x.viv != null).length;
+    setGeminiStatus('ok', `✅ Listo: se procesaron ${arr.length} vinos (${conViv} con puntaje de Vivino cargado en la tabla de abajo).`);
   } catch (err) {
-    setGeminiStatus('err', '❌ Error al consultar Gemini: ' + (err.message || err));
+    setGeminiStatus('err', '❌ Falló el proceso con Gemini: ' + (err.message || err));
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1041,14 +1088,6 @@ function setCustomMargin(key, val) {
 // STEP 5: Publish
 function buildExportJson() {
   STATE.updatedAt = new Date().toISOString().slice(0, 10);
-  ['boxes', 'bottles'].forEach(tab => {
-    (STATE[tab] || []).forEach(it => {
-      delete it.rp; delete it.js; delete it.ta;
-    });
-  });
-  Object.values(STATE.catalogMeta || {}).forEach(m => {
-    if (m && typeof m === 'object') { delete m.rp; delete m.js; delete m.ta; }
-  });
   return JSON.stringify(STATE, null, 2);
 }
 
@@ -1188,11 +1227,8 @@ async function sha256Hex(str) {
 }
 function toggleAdminPassVis() {
   const inp = document.getElementById('adminPassInput');
-  const btn = document.getElementById('togglePassBtn');
   if (!inp) return;
-  const show = inp.type === 'password';
-  inp.type = show ? 'text' : 'password';
-  if (btn) btn.textContent = show ? '🙈 Ocultar' : '👁️ Ver';
+  inp.type = inp.type === 'password' ? 'text' : 'password';
 }
 
 async function checkAdminPass(e) {
