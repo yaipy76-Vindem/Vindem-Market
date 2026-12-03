@@ -243,17 +243,17 @@
       <h2><span class="step-num">3</span> Bodegas y Puntaje Promedio Vivino</h2>
       <span class="badge" id="vivSummaryBadge">0 sin puntaje / 0 total</span>
     </div>
-    <p class="hint">Elegí qué API usar (Gemini o Groq), pegá su clave y tocá <strong>TODOS</strong> o <strong>SOLO SIN PUNTAJE</strong>. En Gemini se consulta la lista de modelos disponibles de tu clave automáticamente; en Groq se usa un modelo rápido activo. Sin puntaje queda como <strong>Sin suficientes calificaciones</strong>.</p>
+    <p class="hint">Elegí arriba si querés consultar con <strong>Groq (gsk_...)</strong> o con <strong>Gemini</strong>, pegá tu clave y tocá <strong>TODOS</strong> o <strong>SOLO SIN PUNTAJE</strong>. Sin puntaje queda como <strong>Sin suficientes calificaciones</strong>.</p>
 
-    <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; max-width:440px;">
-      <label class="fld">Proveedor de IA para buscar puntajes
+    <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; max-width:460px;">
+      <label class="fld">Motor de IA para buscar puntajes
         <select id="aiProviderSel" onchange="onAiProviderChange()">
+          <option value="groq">Groq (API gsk_... — 30 RPM gratis)</option>
           <option value="gemini">Gemini (elige modelo disponible automáticamente)</option>
-          <option value="groq">Groq (API gsk_...)</option>
         </select>
       </label>
-      <input type="password" id="geminiKey" placeholder="Clave API Gemini (solo en esta sesión)" oninput="SESSION_GEMINI_KEY = this.value.trim()">
-      <input type="password" id="groqKey" placeholder="Clave API Groq gsk_... (solo en esta sesión)" style="display:none;" oninput="SESSION_GROQ_KEY = this.value.trim()">
+      <input type="password" id="groqKey" placeholder="Clave API Groq gsk_... (solo en esta sesión)" oninput="SESSION_GROQ_KEY = this.value.trim()">
+      <input type="password" id="geminiKey" placeholder="Clave API Gemini (solo en esta sesión)" style="display:none;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
     </div>
 
     <div class="row-actions" style="margin-top:10px;">
@@ -543,6 +543,7 @@ async function boot() {
     document.getElementById('loadStatus').textContent = 'Modo local · Cargá datos.json o Excel';
   }
   syncConfigInputs();
+  if (typeof onAiProviderChange === 'function') onAiProviderChange();
   renderAll();
 }
 
@@ -1035,9 +1036,11 @@ function stopGeminiBatch() {
 }
 
 function extractJsonArrayFromText(text) {
-  const raw = String(text || '').trim();
-  const m = raw.match(/\[\s\S]*\]/);
-  const candidate = m ? m[0] : raw;
+  let raw = String(text || '').trim();
+  raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/i, '').trim();
+  const startIdx = raw.indexOf('[');
+  const endIdx = raw.lastIndexOf(']');
+  const candidate = (startIdx !== -1 && endIdx > startIdx) ? raw.slice(startIdx, endIdx + 1) : raw;
   const parsed = JSON.parse(candidate);
   if (Array.isArray(parsed)) return parsed;
   if (parsed && Array.isArray(parsed.items)) return parsed.items;
