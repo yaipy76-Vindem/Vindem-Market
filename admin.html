@@ -184,7 +184,7 @@
 <header>
   <div>
     <h1>Vindem Market — Panel de Control</h1>
-    <small>Carga semanal de Excel + WhatsApp de botellas sueltas + Márgenes + Publicación · <strong>v9 (Barrido automático completo)</strong></small>
+    <small>Carga semanal de Excel + WhatsApp de botellas sueltas + Márgenes + Publicación</small>
   </div>
   <div class="status-pill" id="loadStatus">Cargando datos.json...</div>
 </header>
@@ -241,13 +241,16 @@
   <div class="card">
     <div class="card-head">
       <h2><span class="step-num">3</span> Bodegas y Puntaje Promedio Vivino</h2>
-      <span class="badge" id="vivTotalBadge">0 vinos</span>
+      <div class="tab-pills">
+        <button class="tab-pill active" id="fltNoScore" onclick="setMetaFilter('noscore')">SIN PUNTAJE (<span id="cntNoScore">0</span>)</button>
+        <button class="tab-pill" id="fltAllMeta" onclick="setMetaFilter('all')">TODO (<span id="cntAll">0</span>)</button>
+      </div>
     </div>
-    <p class="hint">Al tocar el botón, recorre automáticamente todo el catálogo en tandas de 30 hasta cubrir todos los vinos. Si un vino no tiene puntaje en Vivino, queda como <strong>Sin suficientes calificaciones</strong>.</p>
+    <p class="hint">Al tocar Buscar, recorre en tandas automáticas de 30 hasta completar la lista elegida. Sin puntaje en Vivino queda como <strong>Sin suficientes calificaciones</strong>.</p>
 
     <div class="row-actions" style="margin-top:10px;">
       <input type="password" id="geminiKey" placeholder="Clave API Gemini (solo en esta sesión)" style="max-width:340px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
-      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Actualizar Vivino (todos)</button>
+      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Buscar Puntaje Promedio Vivino</button>
       <button class="btn btn-danger btn-sm" id="btnStopGemini" style="display:none;" onclick="stopGeminiBatch()">⏹️ Detener</button>
     </div>
 
@@ -368,12 +371,24 @@ let STATE = {
   others: []
 };
 let NEW_KEYS = new Set();
-let metaFilter = 'new';
+let metaFilter = 'noscore';
 let SESSION_GH_TOKEN = '';
 let SESSION_GEMINI_KEY = '';
 
 const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const fmt = n => n == null ? 'Consultar' : '$' + Math.round(n).toLocaleString('es-AR');
+
+function stripCriticsFromState() {
+  if (!STATE || typeof STATE !== 'object') return;
+  ['boxes', 'bottles'].forEach(tab => {
+    (STATE[tab] || []).forEach(it => {
+      if (it && typeof it === 'object') { delete it.rp; delete it.js; delete it.ta; }
+    });
+  });
+  Object.values(STATE.catalogMeta || {}).forEach(m => {
+    if (m && typeof m === 'object') { delete m.rp; delete m.js; delete m.ta; }
+  });
+}
 
 function showToast(msg) {
   const t = document.getElementById('toast');
@@ -513,6 +528,7 @@ async function boot() {
     const res = await fetch('datos.json?t=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     STATE = await res.json();
+    stripCriticsFromState();
     document.getElementById('loadStatus').textContent = `Base cargada (${STATE.updatedAt || 'hoy'})`;
   } catch (e) {
     document.getElementById('loadStatus').textContent = 'Modo local · Cargá datos.json o Excel';
@@ -528,6 +544,7 @@ function handleJsonUpload(ev) {
   reader.onload = e => {
     try {
       STATE = JSON.parse(e.target.result);
+      stripCriticsFromState();
       syncConfigInputs();
       renderAll();
       document.getElementById('loadStatus').textContent = `datos.json cargado (${STATE.boxes.length} cajas)`;
@@ -641,7 +658,11 @@ function parseSupplierRows(rows, filename) {
       const meta = STATE.catalogMeta[k];
       if (!meta) {
         NEW_KEYS.add(k);
-        STATE.catalogMeta[k] = { c: resolveWinery(name, curRawCat), viv: null, rp: null, js: null, ta: null };
+        STATE.catalogMeta[k] = { c: resolveWinery(name, curRawCat), viv: null };
+      } else {
+        delete meta.rp; delete meta.js; delete meta.ta;
+        if (!meta.c) meta.c = resolveWinery(name, curRawCat);
+        if (meta.viv === undefined) meta.viv = null;
       }
       const mObj = STATE.catalogMeta[k];
       newBoxes.push({
@@ -653,9 +674,6 @@ function parseSupplierRows(rows, filename) {
         box,
         note,
         viv: mObj.viv ?? null,
-        rp: mObj.rp ?? null,
-        js: mObj.js ?? null,
-        ta: mObj.ta ?? null,
         active: true
       });
     } else {
@@ -678,8 +696,10 @@ function parseSupplierRows(rows, filename) {
   // Also refresh existing bottles' costs if they match new Excel
   STATE.bottles.forEach(b => {
     const match = findBestExcelMatch(b.n);
-    if (match && match.score >= 0.65 && match.item.cost != null) {
+    if (match && match.score >= 0.85 && match.item.cost != null) {
       b.cost = match.item.cost;
+      b.matchedName = match.item.n;
+      b.matchScore = match.score;
     }
   });
   recalcAllPrices();
@@ -712,22 +732,55 @@ function expandTokens(s) {
   return [...out];
 }
 
+const GENERIC_WINE_WORDS = new Set(['malbec', 'cabernet', 'franc', 'sauvignon', 'chardonnay', 'pinot', 'noir', 'syrah', 'merlot', 'bonarda', 'rose', 'rosado', 'blanco', 'tinto', 'blend', 'gran', 'reserva', 'rva', 'extra', 'brut', 'nature', 'dulce', 'espumante', 'finca', 'bodega', 'estate', 'single', 'vineyard', 'vyd', 'corte']);
+
 function findBestExcelMatch(line) {
-  const qToks = expandTokens(line);
+  // Strip trailing price numbers like "- 111.800", "-2450", "75000" before matching
+  const nameOnly = String(line || '')
+    .replace(/[\s\-_]*\*?\s*\d{1,3}(?:[\.,]\d{3})+(?:\s*\*?)?$/, '')
+    .replace(/[\s\-_]*\*?\s*\d{4,6}(?:\s*\*?)?$/, '')
+    .trim();
+  const qToks = expandTokens(nameOnly);
   if (!qToks.length || !STATE.boxes.length) return null;
+
+  const qSpecific = qToks.filter(t => !GENERIC_WINE_WORDS.has(t) && !/^\d+$/.test(t));
+  const checkToks = qSpecific.length ? qSpecific : qToks;
+
   let best = null, bestScore = 0;
   for (const bx of STATE.boxes) {
-    const bToks = expandTokens(bx.n + ' ' + bx.c);
-    let hits = 0;
-    for (const qt of qToks) {
-      if (bToks.some(bt => bt === qt || (qt.length > 3 && (bt.includes(qt) || qt.includes(bt))))) hits++;
+    if (bx.cost == null) continue;
+    const bToks = expandTokens(bx.n);
+    if (!bToks.length) continue;
+
+    let specificHits = 0;
+    for (const qt of checkToks) {
+      if (bToks.some(bt => bt === qt || (qt.length > 3 && (bt.includes(qt) || qt.includes(bt))))) {
+        specificHits++;
+      }
     }
-    const score = hits / Math.max(qToks.length, 1);
-    const penalty = Math.abs(bToks.length - qToks.length) * 0.015;
-    const finalScore = score - penalty;
-    if (finalScore > bestScore) { bestScore = finalScore; best = bx; }
+    if (!specificHits) continue;
+
+    let totalHits = 0;
+    for (const qt of qToks) {
+      if (bToks.some(bt => bt === qt || (qt.length > 3 && (bt.includes(qt) || qt.includes(bt))))) {
+        totalHits++;
+      }
+    }
+
+    const specRatio = specificHits / checkToks.length;
+    const covRatio = totalHits / Math.max(qToks.length, 1);
+    const lenDiff = Math.abs(bToks.length - qToks.length) * 0.03;
+    const finalScore = (specRatio * 0.65) + (covRatio * 0.35) - lenDiff;
+
+    if (finalScore > bestScore) {
+      bestScore = finalScore;
+      best = bx;
+    }
   }
-  return best ? { item: best, score: bestScore } : null;
+
+  // Require high confidence so it NEVER assigns a random wrong cost
+  if (!best || bestScore < 0.72) return null;
+  return { item: best, score: bestScore };
 }
 
 function parseWhatsApp() {
@@ -744,6 +797,9 @@ function parseWhatsApp() {
       .replace(/^\[?\d{1,2}\/\d{1,2}.*?\]?\s*[^:]*:\s*/, '')
       .replace(/^[\s•\-\*▪▫▸►➤✔✅🍷🍾📦\d\.\)]+/, '')
       .replace(/\$\s*[\d\.\,]+.*$/, '')
+      .replace(/[\s\-_]*\*?\s*\d{1,3}(?:[\.,]\d{3})+(?:\s*\*)?$/, '')
+      .replace(/[\s\-_]*\*?\s*\d{4,6}(?:\s*\*)?$/, '')
+      .replace(/^[\s\-_]+|[\s\-_]+$/g, '')
       .replace(/\s+/g, ' ')
       .trim();
     if (clean.length < 4 || clean.length > 90) return;
@@ -751,16 +807,26 @@ function parseWhatsApp() {
     if (!/[a-zA-Z]{3,}/.test(clean)) return;
 
     const match = findBestExcelMatch(clean);
-    const matched = match && match.score >= 0.55;
+    const matched = !!match;
     const k = norm(clean);
-    const meta = STATE.catalogMeta[k] || (matched ? STATE.catalogMeta[norm(match.item.n)] : null) || {};
-    if (!STATE.catalogMeta[k]) {
+    const matchedMeta = matched ? (STATE.catalogMeta[norm(match.item.n)] || {}) : {};
+    const existingMeta = STATE.catalogMeta[k];
+    const resolvedViv = (existingMeta && existingMeta.viv != null)
+      ? existingMeta.viv
+      : (matchedMeta.viv ?? (matched ? match.item.viv : null) ?? null);
+    const resolvedWinery = (existingMeta && existingMeta.c)
+      ? existingMeta.c
+      : (matchedMeta.c || (matched ? match.item.c : resolveWinery(clean, 'Otros')));
+
+    if (!existingMeta) {
       NEW_KEYS.add(k);
-      STATE.catalogMeta[k] = {
-        c: meta.c || (matched ? match.item.c : resolveWinery(clean, 'Otros')),
-        viv: meta.viv ?? null, rp: meta.rp ?? null, js: meta.js ?? null, ta: meta.ta ?? null
-      };
+      STATE.catalogMeta[k] = { c: resolvedWinery, viv: resolvedViv };
+    } else {
+      delete existingMeta.rp; delete existingMeta.js; delete existingMeta.ta;
+      if (!existingMeta.c) existingMeta.c = resolvedWinery;
+      if (existingMeta.viv == null && resolvedViv != null) existingMeta.viv = resolvedViv;
     }
+
     const cost = matched ? match.item.cost : null;
     extracted.push({
       id: 'b' + extracted.length,
@@ -769,9 +835,6 @@ function parseWhatsApp() {
       cost,
       p: calcPrice(cost, 'bottles', k),
       viv: STATE.catalogMeta[k].viv ?? null,
-      rp: STATE.catalogMeta[k].rp ?? null,
-      js: STATE.catalogMeta[k].js ?? null,
-      ta: STATE.catalogMeta[k].ta ?? null,
       matchedName: matched ? match.item.n : '',
       matchScore: match ? match.score : 0,
       active: true
@@ -800,7 +863,7 @@ function renderWpTable() {
     return `<tr class="${warn ? 'row-warn' : ''}">
       <td><strong>${b.n}</strong><br><small style="color:var(--muted)">${b.c}</small></td>
       <td>
-        ${b.matchedName ? `<div style="font-size:11px;color:var(--ok-txt);margin-bottom:4px;">✅ ${b.matchedName}</div>` : `<div style="font-size:11px;color:var(--warn-txt);margin-bottom:4px;">⚠️ Sin cruce automático</div>`}
+        ${b.matchedName && b.cost != null ? `<div style="font-size:11px;color:var(--ok-txt);margin-bottom:4px;">✅ Excel: ${b.matchedName}</div>` : `<div style="font-size:11px;color:var(--warn-txt);margin-bottom:4px;">⚠️ Sin cruce seguro — elegí el vino del Excel o cargá costo</div>`}
         <select style="font-size:11px;padding:4px;" onchange="linkWpToBox(${idx}, this.value)">${boxOptions}</select>
       </td>
       <td><input type="number" class="num-inp" value="${b.cost ?? ''}" placeholder="Costo" onchange="setWpCost(${idx}, this.value)"></td>
@@ -838,37 +901,56 @@ function removeWpRow(wpIdx) {
   renderAll();
 }
 
-// STEP 3: Meta / Bodegas / Puntaje Promedio Vivino (todos en tandas automáticas de 30)
+// STEP 3: Bodegas y Puntaje Promedio Vivino (SIN PUNTAJE / TODO, tandas automáticas de 30)
 function getAllWinesUnique() {
   const map = new Map();
   [...STATE.boxes, ...STATE.bottles].forEach(it => {
     const k = norm(it.n);
-    if (!map.has(k)) map.set(k, { key: k, n: it.n, c: it.c, viv: it.viv, isNew: NEW_KEYS.has(k) });
+    if (!map.has(k)) {
+      const m = STATE.catalogMeta[k] || {};
+      const viv = it.viv ?? m.viv ?? null;
+      const c = m.c || it.c || 'Otros';
+      map.set(k, { key: k, n: it.n, c, viv });
+    }
   });
   return [...map.values()];
 }
 
+function hasValidVivino(w) {
+  return w && w.viv != null && w.viv !== '' && !isNaN(Number(w.viv));
+}
+
+function setMetaFilter(f) {
+  metaFilter = f === 'all' ? 'all' : 'noscore';
+  document.getElementById('fltNoScore').classList.toggle('active', metaFilter === 'noscore');
+  document.getElementById('fltAllMeta').classList.toggle('active', metaFilter === 'all');
+  renderMetaTable();
+}
+
 function renderMetaTable() {
   const all = getAllWinesUnique();
-  const badge = document.getElementById('vivTotalBadge');
-  const withViv = all.filter(x => x.viv != null && x.viv !== '').length;
-  if (badge) badge.textContent = `${withViv}/${all.length} con Vivino`;
+  const noScore = all.filter(x => !hasValidVivino(x));
+  const cntNoEl = document.getElementById('cntNoScore');
+  const cntAllEl = document.getElementById('cntAll');
+  if (cntNoEl) cntNoEl.textContent = noScore.length;
+  if (cntAllEl) cntAllEl.textContent = all.length;
 
+  const list = metaFilter === 'all' ? all : noScore;
   const tb = document.getElementById('metaTbody');
-  if (!all.length) {
-    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">Cargá primero el Excel del proveedor.</td></tr>`;
+  if (!list.length) {
+    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">No hay vinos en ${metaFilter === 'all' ? 'TODO' : 'SIN PUNTAJE'}.</td></tr>`;
     return;
   }
-  tb.innerHTML = all.map(w => {
-    const hasScore = w.viv != null && w.viv !== '' && !isNaN(Number(w.viv));
-    const statusBadge = hasScore
+  tb.innerHTML = list.map(w => {
+    const ok = hasValidVivino(w);
+    const statusBadge = ok
       ? `<span class="badge ok">★ ${Number(w.viv).toFixed(1)} Vivino</span>`
       : `<span class="badge warn">Sin suficientes calificaciones</span>`;
     return `
-    <tr class="${w.isNew ? 'row-new' : ''}">
-      <td>${w.isNew ? '<span class="badge new">NUEVO</span> ' : ''}<strong>${w.n}</strong></td>
+    <tr>
+      <td><strong>${w.n}</strong></td>
       <td><input type="text" class="txt-inp" value="${(w.c || '').replace(/"/g,'&quot;')}" onchange="updateMeta('${w.key}','c',this.value)"></td>
-      <td><input type="number" step="0.1" min="1" max="5" class="num-inp" style="width:86px !important;" value="${hasScore ? w.viv : ''}" placeholder="Ej: 4.2" onchange="updateMeta('${w.key}','viv',this.value)"></td>
+      <td><input type="number" step="0.1" min="1" max="5" class="num-inp" style="width:86px !important;" value="${ok ? w.viv : ''}" placeholder="Ej: 4.2" onchange="updateMeta('${w.key}','viv',this.value)"></td>
       <td>${statusBadge} <a class="btn btn-outline btn-sm" style="margin-left:6px;" target="_blank" href="https://www.vivino.com/search/wines?q=${encodeURIComponent(w.n)}">🔍 Vivino</a></td>
     </tr>
   `}).join('');
@@ -911,6 +993,10 @@ function inheritScoresFromBoxesToBottles() {
     if (boxMatch && boxMatch.viv != null && bt.viv == null) {
       bt.viv = boxMatch.viv;
     }
+    const m = STATE.catalogMeta[k] || (mk ? STATE.catalogMeta[mk] : null);
+    if (m && m.viv != null && bt.viv == null) {
+      bt.viv = m.viv;
+    }
   });
 }
 
@@ -932,16 +1018,14 @@ function setGeminiStatus(type, msg) {
 }
 
 let GEMINI_STOP_FLAG = false;
+let ACTIVE_GEMINI_MODEL = 'gemini-2.5-flash';
 
 function stopGeminiBatch() {
   GEMINI_STOP_FLAG = true;
 }
 
-async function fetchGeminiBatch30(key, batch) {
-  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (sin importar añada puntual, usá el promedio general del vino en Vivino). Si no tiene suficientes calificaciones o no figura en Vivino, devolvé null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
-    batch.map(w => w.n).join('\n');
-
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`, {
+async function callGeminiModel(modelName, key, prompt) {
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(key)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -951,14 +1035,39 @@ async function fetchGeminiBatch30(key, batch) {
   });
   const data = await res.json();
   if (!res.ok || data.error) {
-    throw new Error(data.error?.message || ('HTTP ' + res.status));
+    const err = new Error(data.error?.message || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
   }
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
   let cleanJson = text.trim();
-  const m = cleanJson.match(/\[[\s\S]*\]/);
+  const m = cleanJson.match(/\[\s\S]*\]/);
   if (m) cleanJson = m[0];
   const arr = JSON.parse(cleanJson);
   return Array.isArray(arr) ? arr : [];
+}
+
+async function fetchGeminiBatch30(key, batch) {
+  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
+    batch.map(w => w.n).join('\n');
+
+  const candidates = [ACTIVE_GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].filter((v, idx, a) => v && a.indexOf(v) === idx);
+  let lastErr = null;
+  for (const mName of candidates) {
+    try {
+      const arr = await callGeminiModel(mName, key, prompt);
+      ACTIVE_GEMINI_MODEL = mName;
+      return arr;
+    } catch (err) {
+      lastErr = err;
+      const msg = String(err.message || '').toLowerCase();
+      if (msg.includes('not found') || msg.includes('no longer available') || msg.includes('not supported') || err.status === 404) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr || new Error('No se pudo conectar con ningún modelo de Gemini');
 }
 
 async function autoFillWithGemini() {
@@ -970,8 +1079,9 @@ async function autoFillWithGemini() {
   }
 
   const all = getAllWinesUnique();
-  if (!all.length) {
-    setGeminiStatus('err', '⚠️ No hay vinos cargados. Cargá primero el Excel del proveedor en el Paso 1.');
+  const targetList = metaFilter === 'all' ? all : all.filter(x => !hasValidVivino(x));
+  if (!targetList.length) {
+    setGeminiStatus('err', `⚠️ No hay vinos en ${metaFilter === 'all' ? 'TODO' : 'SIN PUNTAJE'}.`);
     return;
   }
 
@@ -982,7 +1092,7 @@ async function autoFillWithGemini() {
   if (stopBtn) stopBtn.style.display = 'inline-flex';
 
   const BATCH_SIZE = 30;
-  const total = all.length;
+  const total = targetList.length;
   const totalBatches = Math.ceil(total / BATCH_SIZE);
   let processedCount = 0;
   let totalWithScore = 0;
@@ -992,9 +1102,9 @@ async function autoFillWithGemini() {
     for (let i = 0; i < total; i += BATCH_SIZE) {
       if (GEMINI_STOP_FLAG) break;
       const batchNum = Math.floor(i / BATCH_SIZE) + 1;
-      const batch = all.slice(i, i + BATCH_SIZE);
+      const batch = targetList.slice(i, i + BATCH_SIZE);
 
-      setGeminiStatus('loading', `⏳ Tanda ${batchNum} de ${totalBatches}: procesando vinos ${i + 1}–${i + batch.length} de ${total}...`);
+      setGeminiStatus('loading', `⏳ Tanda ${batchNum} de ${totalBatches}: buscando Vivino para ${i + 1}–${i + batch.length} de ${total}...`);
 
       const arr = await fetchGeminiBatch30(key, batch);
 
@@ -1020,14 +1130,14 @@ async function autoFillWithGemini() {
       renderAll();
 
       if (i + BATCH_SIZE < total && !GEMINI_STOP_FLAG) {
-        await new Promise(r => setTimeout(r, 400));
+        await new Promise(r => setTimeout(r, 350));
       }
     }
 
     if (GEMINI_STOP_FLAG) {
       setGeminiStatus('err', `⏹️ Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
     } else {
-      setGeminiStatus('ok', `✅ ¡Completo! Se cubrieron los ${total} vinos en ${totalBatches} tandas de 30 (${totalWithScore} con Puntaje Promedio Vivino y ${totalWithoutScore} sin suficientes calificaciones).`);
+      setGeminiStatus('ok', `✅ ¡Listo! Se procesaron todos los ${total} vinos en ${totalBatches} tandas de 30 (${totalWithScore} con Puntaje Promedio Vivino y ${totalWithoutScore} sin suficientes calificaciones).`);
     }
   } catch (err) {
     setGeminiStatus('err', `❌ Error en tanda (procesados ${processedCount} de ${total}): ` + (err.message || err));
@@ -1108,7 +1218,10 @@ async function publishToGitHub() {
       const existing = await getRes.json();
       sha = existing.sha;
     }
-    const contentB64 = btoa(unescape(encodeURIComponent(buildExportJson())));
+    const utf8Bytes = new TextEncoder().encode(buildExportJson());
+    let binStr = '';
+    for (let i = 0; i < utf8Bytes.length; i++) binStr += String.fromCharCode(utf8Bytes[i]);
+    const contentB64 = btoa(binStr);
     const putRes = await fetch(apiUrl, {
       method: 'PUT',
       headers,
