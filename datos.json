@@ -2517,7 +2517,7 @@
     },
     "rutini chardonay": {
       "c": "Rutini Wines",
-      "viv": null
+      "viv": 4.1
     },
     "vencidos": {
       "c": "Bodega Vistalba",
@@ -2585,7 +2585,7 @@
     },
     "terraza de los andes mb": {
       "c": "Zuccardi Valle de Uco",
-      "viv": null
+      "viv": 4.1
     },
     "luca historia de familia magnum 1 5l": {
       "c": "Luca / Laura Catena",
@@ -2637,7 +2637,7 @@
       "c": "Mendel",
       "cost": 11300,
       "p": 12400,
-      "viv": null,
+      "viv": 4.4,
       "matchedName": "MOSQUITA MUERTA E.BRUT 🍾 x 3",
       "matchScore": 0.9299999999999999,
       "active": true
@@ -2714,7 +2714,7 @@
       "c": "Mendel",
       "cost": 11300,
       "p": 12400,
-      "viv": null,
+      "viv": 4.4,
       "matchedName": "MOSQUITA MUERTA E.BRUT 🍾 x 3",
       "matchScore": 0.9299999999999999,
       "active": true
@@ -2967,7 +2967,7 @@
       "c": "Zuccardi Valle de Uco",
       "cost": 9150,
       "p": 10100,
-      "viv": null,
+      "viv": 4.1,
       "matchedName": "ZUCCARDI A - MB / TORR / CH / BON",
       "matchScore": 0.88,
       "active": true
@@ -3055,7 +3055,7 @@
       "c": "Mendel",
       "cost": 11300,
       "p": 12400,
-      "viv": null,
+      "viv": 4.4,
       "matchedName": "MOSQUITA MUERTA E.BRUT 🍾 x 3",
       "matchScore": 0.9299999999999999,
       "active": true
@@ -3099,7 +3099,7 @@
       "c": "Catena Zapata",
       "cost": 18700,
       "p": 20600,
-      "viv": 4.1,
+      "viv": 4,
       "matchedName": "EDEM N 3 BLONDE",
       "matchScore": 0.94,
       "active": true
@@ -3231,7 +3231,7 @@
       "c": "Bressia",
       "cost": 38000,
       "p": 41800,
-      "viv": 4.2,
+      "viv": 4.6,
       "matchedName": "VISTALBA A x 4",
       "matchScore": 0.97,
       "active": true
@@ -3264,7 +3264,7 @@
       "c": "Zuccardi Valle de Uco",
       "cost": 9150,
       "p": 10100,
-      "viv": 4.1,
+      "viv": 4.2,
       "matchedName": "ZUCCARDI A - MB / TORR / CH / BON",
       "matchScore": 0.85,
       "active": true
@@ -3308,7 +3308,7 @@
       "c": "Casa Pirque / Nicola",
       "cost": 37200,
       "p": 40900,
-      "viv": null,
+      "viv": 4.3,
       "matchedName": "NICOLA BONARDA x 4",
       "matchScore": 0.97,
       "active": true
@@ -3330,7 +3330,7 @@
       "c": "Zuccardi Valle de Uco",
       "cost": 9150,
       "p": 10100,
-      "viv": 4.1,
+      "viv": 4,
       "matchedName": "ZUCCARDI A - MB / TORR / CH / BON",
       "matchScore": 0.88,
       "active": true
@@ -3594,7 +3594,7 @@
       "c": "Finca Las Moras",
       "cost": 8300,
       "p": 9100,
-      "viv": 4.2,
+      "viv": 3.7,
       "matchedName": "VISTALBA C",
       "matchScore": 1,
       "active": true
@@ -3671,7 +3671,7 @@
       "c": "Rutini Wines",
       "cost": 18700,
       "p": 20600,
-      "viv": null,
+      "viv": 4.1,
       "matchedName": "EDEM N 3 BLONDE",
       "matchScore": 0.94,
       "active": true
