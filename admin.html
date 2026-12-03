@@ -171,7 +171,10 @@
     <h2>Vindem Market — Acceso</h2>
     <p>Ingresá la contraseña del panel para continuar.</p>
     <input type="text" name="username" value="vindem-admin" autocomplete="username" style="display:none;">
-    <input type="password" id="adminPassInput" placeholder="Contraseña" autocomplete="current-password" required style="margin-bottom:10px;">
+    <div style="display:flex; gap:6px; align-items:center; margin-bottom:10px;">
+      <input type="password" id="adminPassInput" placeholder="Contraseña" autocomplete="current-password" required style="flex:1;">
+      <button type="button" class="btn btn-outline btn-sm" onclick="toggleAdminPassVis()" title="Mostrar/ocultar contraseña">👁️</button>
+    </div>
     <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Ingresar</button>
     <div class="auth-err" id="authErr">Contraseña incorrecta</div>
   </form>
@@ -1127,22 +1130,103 @@ function renderAll() {
   renderMarginTable();
 }
 
-const ADMIN_PASS_HASH = "3e03f02d9d291d8abf62050c46fc7ee09764653274a3cdca6ffa4420a1e4ecf8";
-async function sha256Hex(str) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+const ADMIN_PASS_HASH = "6157605e1ea3bd5b2ff7d03d63d93ebc192fbd65c44b2fe5524e26b8b6c786d3";
+function jsSha256Hex(ascii) {
+  function rightRotate(value, amount) {
+    return (value >>> amount) | (value << (32 - amount));
+  }
+  const mathPow = Math.pow;
+  const maxWord = mathPow(2, 32);
+  let result = '';
+  const words = [];
+  const asciiBitLength = ascii.length * 8;
+  let hash = jsSha256Hex.h = jsSha256Hex.h || [];
+  const k = jsSha256Hex.k = jsSha256Hex.k || [];
+  let primeCounter = k.length;
+  const isComposite = {};
+  for (let candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (let i = 0; i < 313; i += candidate) isComposite[i] = candidate;
+      hash[primeCounter] = (mathPow(candidate, .5) * maxWord) | 0;
+      k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+  ascii += '\x80';
+  while (ascii.length % 64 - 56) ascii += '\x00';
+  for (let i = 0; i < ascii.length; i++) {
+    const j = ascii.charCodeAt(i);
+    if (j >> 8) return '';
+    words[i >> 2] |= j << ((3 - i) % 4) * 8;
+  }
+  words[words.length] = (asciiBitLength / maxWord) | 0;
+  words[words.length] = asciiBitLength;
+  for (let j = 0; j < words.length;) {
+    const w = words.slice(j, j += 16);
+    const oldHash = hash.slice(0);
+    hash = hash.slice(0, 8);
+    for (let i = 0; i < 64; i++) {
+      const w15 = w[i - 15], w2 = w[i - 2];
+      const a = hash[0], e = hash[4];
+      const temp1 = hash[7] +
+        (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) +
+        ((e & hash[5]) ^ ((~e) & hash[6])) +
+        k[i] +
+        (w[i] = (i < 16) ? w[i] : (
+          w[i - 16] +
+          (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) +
+          w[i - 7] +
+          (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+        ) | 0);
+      const temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) +
+        ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash = [(temp1 + temp2) | 0].concat(hash);
+      hash[4] = (hash[4] + temp1) | 0;
+    }
+    for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+  }
+  for (let i = 0; i < 8; i++) {
+    for (let j = 3; j + 1; j--) {
+      const b = (hash[i] >> (j * 8)) & 255;
+      result += ((b < 16) ? 0 : '') + b.toString(16);
+    }
+  }
+  return result;
 }
+
+async function sha256Hex(str) {
+  if (window.crypto && window.crypto.subtle) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+  const utf8 = unescape(encodeURIComponent(str));
+  return jsSha256Hex(utf8);
+}
+function toggleAdminPassVis() {
+  const inp = document.getElementById('adminPassInput');
+  if (!inp) return;
+  inp.type = inp.type === 'password' ? 'text' : 'password';
+}
+
 async function checkAdminPass(e) {
   e.preventDefault();
+  const errEl = document.getElementById('authErr');
+  errEl.style.display = 'none';
   const val = document.getElementById('adminPassInput').value.trim();
-  const h = await sha256Hex(val);
-  if (h === ADMIN_PASS_HASH) {
-    sessionStorage.setItem('vm_admin_auth', '1');
-    document.getElementById('authOverlay').style.display = 'none';
-    document.getElementById('adminPassInput').value = '';
-    boot();
-  } else {
-    document.getElementById('authErr').style.display = 'block';
+  if (!val) return;
+  try {
+    const h = await sha256Hex(val);
+    if (h === ADMIN_PASS_HASH) {
+      try { sessionStorage.setItem('vm_admin_auth', '1'); } catch (_) {}
+      document.getElementById('authOverlay').style.display = 'none';
+      document.getElementById('adminPassInput').value = '';
+      boot();
+    } else {
+      errEl.textContent = 'Contraseña incorrecta';
+      errEl.style.display = 'block';
+    }
+  } catch (err) {
+    errEl.textContent = 'Error al validar: ' + (err && err.message ? err.message : err);
+    errEl.style.display = 'block';
   }
 }
 if (sessionStorage.getItem('vm_admin_auth') === '1') {
