@@ -173,7 +173,7 @@
     <input type="text" name="username" value="vindem-admin" autocomplete="username" style="display:none;">
     <div style="display:flex; gap:6px; align-items:center; margin-bottom:10px;">
       <input type="password" id="adminPassInput" placeholder="Contraseña" autocomplete="current-password" required style="flex:1;">
-      <button type="button" class="btn btn-outline btn-sm" onclick="toggleAdminPassVis()" title="Mostrar/ocultar contraseña">👁️</button>
+      <button type="button" id="togglePassBtn" class="btn btn-outline btn-sm" style="min-width:68px; justify-content:center; flex-shrink:0;" onclick="toggleAdminPassVis()">👁️ Ver</button>
     </div>
     <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Ingresar</button>
     <div class="auth-err" id="authErr">Contraseña incorrecta</div>
@@ -1203,8 +1203,11 @@ async function sha256Hex(str) {
 }
 function toggleAdminPassVis() {
   const inp = document.getElementById('adminPassInput');
+  const btn = document.getElementById('togglePassBtn');
   if (!inp) return;
-  inp.type = inp.type === 'password' ? 'text' : 'password';
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? '🙈 Ocultar' : '👁️ Ver';
 }
 
 async function checkAdminPass(e) {
