@@ -243,12 +243,12 @@
       <h2><span class="step-num">3</span> Bodegas y Puntaje Promedio Vivino</h2>
       <span class="badge" id="vivSummaryBadge">0 sin puntaje / 0 total</span>
     </div>
-    <p class="hint">Elegí arriba si querés consultar con <strong>Groq (gsk_...)</strong> o con <strong>Gemini</strong>, pegá tu clave y tocá <strong>TODOS</strong> o <strong>SOLO SIN PUNTAJE</strong>. Sin puntaje queda como <strong>Sin suficientes calificaciones</strong>.</p>
+    <p class="hint">Elegí el motor (<strong>Groq</strong> por defecto o <strong>Gemini</strong>), pegá tu clave y tocá <strong>SOLO SIN PUNTAJE</strong> o <strong>TODOS</strong>. Si la API gratuita pide pausa por límite por minuto, <strong>hace la cuenta regresiva solo y sigue automáticamente</strong> guardando el progreso en cada tanda.</p>
 
     <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; max-width:460px;">
       <label class="fld">Motor de IA para buscar puntajes
         <select id="aiProviderSel" onchange="onAiProviderChange()">
-          <option value="groq">Groq (API gsk_... — 30 RPM gratis)</option>
+          <option value="groq" selected>Groq (API gsk_... — recomendado)</option>
           <option value="gemini">Gemini (elige modelo disponible automáticamente)</option>
         </select>
       </label>
@@ -262,7 +262,14 @@
       <button class="btn btn-danger btn-sm" id="btnStopGemini" style="display:none;" onclick="stopGeminiBatch()">⏹️ Detener</button>
     </div>
 
-    <div id="geminiStatusBox" style="display:none; margin-top:8px; padding:8px 12px; border-radius:8px; font-size:12px; font-weight:700;"></div>
+    <div id="vivProgressWrap" style="display:none; margin-top:10px;">
+      <div style="background:#e9e1d7; border-radius:999px; height:10px; overflow:hidden;">
+        <div id="vivProgressBar" style="background:var(--primary); height:100%; width:0%; transition:width 0.3s;"></div>
+      </div>
+      <div id="vivProgressSub" style="font-size:11px; color:var(--muted); margin-top:4px; font-weight:600;"></div>
+    </div>
+
+    <div id="geminiStatusBox" style="display:none; margin-top:8px; padding:10px 12px; border-radius:8px; font-size:12px; font-weight:700; line-height:1.4;"></div>
 
     <div class="table-wrap" id="metaTableWrap">
       <table>
@@ -542,6 +549,7 @@ async function boot() {
   } catch (e) {
     document.getElementById('loadStatus').textContent = 'Modo local · Cargá datos.json o Excel';
   }
+  restoreMetaDraftLocal();
   syncConfigInputs();
   if (typeof onAiProviderChange === 'function') onAiProviderChange();
   renderAll();
@@ -701,6 +709,7 @@ function parseSupplierRows(rows, filename) {
 
   STATE.boxes = newBoxes;
   STATE.others = newOthers;
+  restoreMetaDraftLocal();
   STATE.updatedAt = new Date().toISOString().slice(0, 10);
 
   // Also refresh existing bottles' costs if they match new Excel
@@ -1022,7 +1031,7 @@ let DISCOVERED_GEMINI_MODELS = null;
 let ACTIVE_GROQ_MODEL = null;
 
 function onAiProviderChange() {
-  const prov = (document.getElementById('aiProviderSel')?.value || 'gemini');
+  const prov = (document.getElementById('aiProviderSel')?.value || 'groq');
   const gemInp = document.getElementById('geminiKey');
   const grqInp = document.getElementById('groqKey');
   if (gemInp) gemInp.style.display = prov === 'gemini' ? 'block' : 'none';
@@ -1033,6 +1042,81 @@ function onAiProviderChange() {
 
 function stopGeminiBatch() {
   GEMINI_STOP_FLAG = true;
+}
+
+function saveMetaDraftLocal() {
+  try {
+    localStorage.setItem('vm_catalog_meta_backup', JSON.stringify(STATE.catalogMeta || {}));
+  } catch (_) {}
+}
+
+function restoreMetaDraftLocal() {
+  try {
+    const raw = localStorage.getItem('vm_catalog_meta_backup');
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return;
+    Object.entries(saved).forEach(([k, val]) => {
+      if (!val || typeof val !== 'object') return;
+      if (!STATE.catalogMeta[k]) STATE.catalogMeta[k] = {};
+      if (STATE.catalogMeta[k].viv == null && val.viv != null) {
+        STATE.catalogMeta[k].viv = val.viv;
+      }
+      if (!STATE.catalogMeta[k].c && val.c) {
+        STATE.catalogMeta[k].c = val.c;
+      }
+    });
+    STATE.boxes.forEach(bx => {
+      const m = STATE.catalogMeta[norm(bx.n)];
+      if (m && bx.viv == null && m.viv != null) bx.viv = m.viv;
+    });
+    inheritScoresFromBoxesToBottles();
+  } catch (_) {}
+}
+
+function updateVivProgress(processed, total, extraText) {
+  const wrap = document.getElementById('vivProgressWrap');
+  const bar = document.getElementById('vivProgressBar');
+  const sub = document.getElementById('vivProgressSub');
+  if (!wrap || !bar || !sub) return;
+  wrap.style.display = 'block';
+  const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : 0;
+  bar.style.width = pct + '%';
+  sub.textContent = `${processed} de ${total} vinos (${pct}%)${extraText ? ' · ' + extraText : ''}`;
+}
+
+async function sleepWithCountdown(seconds, prefixMsg) {
+  const totalSec = Math.max(1, Math.ceil(seconds));
+  for (let rem = totalSec; rem > 0; rem--) {
+    if (GEMINI_STOP_FLAG) return;
+    setGeminiStatus('loading', `${prefixMsg} Reanudando automáticamente en ${rem}s...`);
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+
+function parseRetrySeconds(errMsg) {
+  const m = String(errMsg || '').match(/try again in\s+([\d\.]+)\s*s/i)
+    || String(errMsg || '').match(/retry in\s+([\d\.]+)\s*s/i)
+    || String(errMsg || '').match(/(\d+(?:\.\d+)?)\s*seconds/i);
+  if (m) {
+    const val = parseFloat(m[1]);
+    if (!isNaN(val) && val > 0) return Math.min(90, Math.ceil(val) + 2);
+  }
+  return 18;
+}
+
+function isRetryableRateOrDemandError(err) {
+  const status = err?.status || 0;
+  const msg = String(err?.message || '').toLowerCase();
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504
+    || msg.includes('rate limit')
+    || msg.includes('quota')
+    || msg.includes('high demand')
+    || msg.includes('overloaded')
+    || msg.includes('temporarily unavailable')
+    || msg.includes('try again in')
+    || msg.includes('resource exhausted')
+    || msg.includes('too many requests');
 }
 
 function extractJsonArrayFromText(text) {
@@ -1064,7 +1148,6 @@ async function listAvailableGeminiModels(key) {
     .map(m => String(m.name || '').replace(/^models\//, ''))
     .filter(name => name && !name.includes('embedding') && !name.includes('imagen') && !name.includes('veo'));
 
-  // Prefer flash models first, newest/higher versions first
   models.sort((a, b) => {
     const aFlash = a.includes('flash') ? 0 : 1;
     const bFlash = b.includes('flash') ? 0 : 1;
@@ -1095,9 +1178,11 @@ async function callGeminiModel(modelName, key, prompt) {
   return extractJsonArrayFromText(text);
 }
 
-async function fetchGeminiBatch30(key, batch) {
-  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
-    batch.map(w => w.n).join('\n');
+async function fetchGeminiBatch(key, batch) {
+  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.
+` +
+    batch.map(w => w.n).join('
+');
 
   const available = await listAvailableGeminiModels(key);
   if (!available.length) throw new Error('Tu clave de Gemini no devolvió modelos disponibles para generateContent.');
@@ -1125,12 +1210,13 @@ async function resolveGroqModel(key) {
   });
   const data = await res.json();
   if (!res.ok || data.error) {
-    throw new Error(data.error?.message || ('HTTP ' + res.status));
+    const err = new Error(data.error?.message || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
   }
   const ids = (data.data || [])
     .map(m => String(m.id || ''))
     .filter(id => id && !/whisper|guard|tts|embed|vision|orpheus|safeguard/i.test(id));
-  // Prefer high-throughput / non-reasoning models first (avoid reasoning models with tight 1000 OTPM limits)
   const preferred = ids.find(id => /llama-3\.3-70b/i.test(id))
     || ids.find(id => /llama-3\.1-8b/i.test(id))
     || ids.find(id => /llama-4/i.test(id))
@@ -1141,10 +1227,12 @@ async function resolveGroqModel(key) {
   return preferred;
 }
 
-async function fetchGroqBatch30(key, batch) {
+async function fetchGroqBatch(key, batch) {
   const model = await resolveGroqModel(key);
-  const prompt = `Devolvé SOLO un JSON array compacto (sin espacios extra ni texto) con el puntaje promedio general de Vivino (1.0 a 5.0, o null si no tiene suficientes calificaciones): [{"n":"NOMBRE","viv":4.2}]\n` +
-    batch.map(w => w.n).join('\n');
+  const prompt = `Devolvé SOLO un JSON array compacto (sin espacios extra ni texto) con el puntaje promedio general de Vivino (1.0 a 5.0, o null si no tiene suficientes calificaciones): [{"n":"NOMBRE","viv":4.2}]
+` +
+    batch.map(w => w.n).join('
+');
 
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
@@ -1160,14 +1248,41 @@ async function fetchGroqBatch30(key, batch) {
   });
   const data = await res.json();
   if (!res.ok || data.error) {
-    throw new Error(data.error?.message || ('HTTP ' + res.status));
+    const err = new Error(data.error?.message || ('HTTP ' + res.status));
+    err.status = res.status;
+    throw err;
   }
   const text = data.choices?.[0]?.message?.content || '[]';
   return extractJsonArrayFromText(text);
 }
 
+async function fetchBatchWithAutoRetry(provider, key, batch, batchNum, totalBatches, label) {
+  const provTag = provider === 'groq' ? 'Groq' : 'Gemini';
+  const maxRetries = 8;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    if (GEMINI_STOP_FLAG) return null;
+    try {
+      return provider === 'groq'
+        ? await fetchGroqBatch(key, batch)
+        : await fetchGeminiBatch(key, batch);
+    } catch (err) {
+      if (GEMINI_STOP_FLAG) return null;
+      if (isRetryableRateOrDemandError(err) && attempt < maxRetries) {
+        const waitSec = parseRetrySeconds(err.message);
+        await sleepWithCountdown(
+          waitSec,
+          `⏳ [${provTag} · ${label}] Límite temporal de API en tanda ${batchNum}/${totalBatches} (intento ${attempt}/${maxRetries}).`
+        );
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw new Error('Se alcanzó el máximo de reintentos automáticos en esta tanda.');
+}
+
 async function runVivinoSearch(mode) {
-  const provider = (document.getElementById('aiProviderSel')?.value || 'gemini');
+  const provider = (document.getElementById('aiProviderSel')?.value || 'groq');
   const key = provider === 'groq'
     ? (document.getElementById('groqKey')?.value || SESSION_GROQ_KEY || '').trim()
     : (document.getElementById('geminiKey')?.value || SESSION_GEMINI_KEY || '').trim();
@@ -1200,25 +1315,29 @@ async function runVivinoSearch(mode) {
   if (btnNo) btnNo.disabled = true;
   if (stopBtn) stopBtn.style.display = 'inline-flex';
 
-  const BATCH_SIZE = provider === 'groq' ? 15 : 30;
-  const PAUSE_MS = provider === 'groq' ? 2500 : 350;
+  const BATCH_SIZE = provider === 'groq' ? 12 : 15;
+  const BASE_PAUSE_SEC = provider === 'groq' ? 4 : 13;
   const total = targetList.length;
   const totalBatches = Math.ceil(total / BATCH_SIZE);
+  const estTotalSec = totalBatches * (BASE_PAUSE_SEC + 2);
   let processedCount = 0;
   let totalWithScore = 0;
   let totalWithoutScore = 0;
+
+  updateVivProgress(0, total, `Tiempo estimado: ~${estTotalSec}s (${totalBatches} tandas)`);
 
   try {
     for (let i = 0; i < total; i += BATCH_SIZE) {
       if (GEMINI_STOP_FLAG) break;
       const batchNum = Math.floor(i / BATCH_SIZE) + 1;
       const batch = targetList.slice(i, i + BATCH_SIZE);
+      const remBatches = totalBatches - batchNum + 1;
+      const remEstSec = remBatches * (BASE_PAUSE_SEC + 2);
 
-      setGeminiStatus('loading', `⏳ [${provTag} · ${label}] Tanda ${batchNum} de ${totalBatches}: vinos ${i + 1}–${i + batch.length} de ${total}...`);
+      setGeminiStatus('loading', `⏳ [${provTag} · ${label}] Procesando tanda ${batchNum} de ${totalBatches} (vinos ${i + 1}–${i + batch.length} de ${total}) · Restan ~${remEstSec}s...`);
 
-      const arr = provider === 'groq'
-        ? await fetchGroqBatch30(key, batch)
-        : await fetchGeminiBatch30(key, batch);
+      const arr = await fetchBatchWithAutoRetry(provider, key, batch, batchNum, totalBatches, label);
+      if (GEMINI_STOP_FLAG || arr === null) break;
 
       const returnedMap = new Map();
       arr.forEach(item => {
@@ -1239,20 +1358,28 @@ async function runVivinoSearch(mode) {
       });
 
       processedCount += batch.length;
+      saveMetaDraftLocal();
       renderAll();
 
+      const nextRemBatches = totalBatches - batchNum;
+      const nextRemSec = nextRemBatches * (BASE_PAUSE_SEC + 2);
+      updateVivProgress(processedCount, total, nextRemBatches > 0 ? `Restan ~${nextRemSec}s` : 'Finalizado');
+
       if (i + BATCH_SIZE < total && !GEMINI_STOP_FLAG) {
-        await new Promise(r => setTimeout(r, PAUSE_MS));
+        await sleepWithCountdown(
+          BASE_PAUSE_SEC,
+          `⏳ [${provTag} · ${label}] Tanda ${batchNum}/${totalBatches} guardada (${processedCount}/${total} listos).`
+        );
       }
     }
 
     if (GEMINI_STOP_FLAG) {
-      setGeminiStatus('err', `⏹️ [${provTag} · ${label}] Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
+      setGeminiStatus('err', `⏹️ [${provTag} · ${label}] Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones). El avance quedó guardado.`);
     } else {
-      setGeminiStatus('ok', `✅ [${provTag} · ${label}] Completo: ${processedCount} vinos en ${totalBatches} tandas de ${BATCH_SIZE} (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
+      setGeminiStatus('ok', `✅ [${provTag} · ${label}] ¡Listo! ${processedCount} vinos procesados (${totalWithScore} con puntaje Vivino, ${totalWithoutScore} sin suficientes calificaciones). Ahora podés ir al Paso 5 y Publicar.`);
     }
   } catch (err) {
-    setGeminiStatus('err', `❌ [${provTag} · ${label}] Error en tanda (${processedCount} de ${total}): ` + (err.message || err));
+    setGeminiStatus('err', `❌ [${provTag} · ${label}] Error tras guardar ${processedCount} de ${total} vinos: ` + (err.message || err));
   } finally {
     if (btnAll) btnAll.disabled = false;
     if (btnNo) btnNo.disabled = false;
