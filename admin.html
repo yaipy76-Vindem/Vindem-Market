@@ -1127,10 +1127,14 @@ async function resolveGroqModel(key) {
   if (!res.ok || data.error) {
     throw new Error(data.error?.message || ('HTTP ' + res.status));
   }
-  const ids = (data.data || []).map(m => String(m.id || '')).filter(Boolean);
-  const preferred = ids.find(id => /qwen.*3/i.test(id))
-    || ids.find(id => /llama-3\.3-70b/i.test(id))
+  const ids = (data.data || [])
+    .map(m => String(m.id || ''))
+    .filter(id => id && !/whisper|guard|tts|embed|vision|orpheus|safeguard/i.test(id));
+  // Prefer high-throughput / non-reasoning models first (avoid reasoning models with tight 1000 OTPM limits)
+  const preferred = ids.find(id => /llama-3\.3-70b/i.test(id))
     || ids.find(id => /llama-3\.1-8b/i.test(id))
+    || ids.find(id => /llama-4/i.test(id))
+    || ids.find(id => !/qwen/i.test(id))
     || ids[0];
   if (!preferred) throw new Error('Groq no devolvió modelos disponibles.');
   ACTIVE_GROQ_MODEL = preferred;
@@ -1139,7 +1143,7 @@ async function resolveGroqModel(key) {
 
 async function fetchGroqBatch30(key, batch) {
   const model = await resolveGroqModel(key);
-  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
+  const prompt = `Devolvé SOLO un JSON array compacto (sin espacios extra ni texto) con el puntaje promedio general de Vivino (1.0 a 5.0, o null si no tiene suficientes calificaciones): [{"n":"NOMBRE","viv":4.2}]\n` +
     batch.map(w => w.n).join('\n');
 
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -1196,7 +1200,8 @@ async function runVivinoSearch(mode) {
   if (btnNo) btnNo.disabled = true;
   if (stopBtn) stopBtn.style.display = 'inline-flex';
 
-  const BATCH_SIZE = 30;
+  const BATCH_SIZE = provider === 'groq' ? 15 : 30;
+  const PAUSE_MS = provider === 'groq' ? 2500 : 350;
   const total = targetList.length;
   const totalBatches = Math.ceil(total / BATCH_SIZE);
   let processedCount = 0;
@@ -1237,14 +1242,14 @@ async function runVivinoSearch(mode) {
       renderAll();
 
       if (i + BATCH_SIZE < total && !GEMINI_STOP_FLAG) {
-        await new Promise(r => setTimeout(r, 350));
+        await new Promise(r => setTimeout(r, PAUSE_MS));
       }
     }
 
     if (GEMINI_STOP_FLAG) {
       setGeminiStatus('err', `⏹️ [${provTag} · ${label}] Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
     } else {
-      setGeminiStatus('ok', `✅ [${provTag} · ${label}] Completo: ${processedCount} vinos en ${totalBatches} tandas de 30 (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
+      setGeminiStatus('ok', `✅ [${provTag} · ${label}] Completo: ${processedCount} vinos en ${totalBatches} tandas de ${BATCH_SIZE} (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
     }
   } catch (err) {
     setGeminiStatus('err', `❌ [${provTag} · ${label}] Error en tanda (${processedCount} de ${total}): ` + (err.message || err));
