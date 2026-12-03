@@ -1006,7 +1006,7 @@ function setGeminiStatus(type, msg) {
 }
 
 let GEMINI_STOP_FLAG = false;
-let ACTIVE_GEMINI_MODEL = 'gemini-2.5-flash';
+let ACTIVE_GEMINI_MODEL = 'gemini-3.8-flash';
 
 function stopGeminiBatch() {
   GEMINI_STOP_FLAG = true;
@@ -1039,7 +1039,7 @@ async function fetchGeminiBatch30(key, batch) {
   const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n` +
     batch.map(w => w.n).join('\n');
 
-  const candidates = [ACTIVE_GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].filter((v, idx, a) => v && a.indexOf(v) === idx);
+  const candidates = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter((v, idx, a) => v && a.indexOf(v) === idx);
   let lastErr = null;
   for (const mName of candidates) {
     try {
@@ -1049,7 +1049,7 @@ async function fetchGeminiBatch30(key, batch) {
     } catch (err) {
       lastErr = err;
       const msg = String(err.message || '').toLowerCase();
-      if (msg.includes('not found') || msg.includes('no longer available') || msg.includes('not supported') || err.status === 404) {
+      if (msg.includes('not found') || msg.includes('no longer available') || msg.includes('not supported') || msg.includes('deprecated') || err.status === 404) {
         continue;
       }
       throw err;
