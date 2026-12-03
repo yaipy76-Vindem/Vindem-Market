@@ -1125,11 +1125,27 @@ function extractJsonArrayFromText(text) {
   const startIdx = raw.indexOf('[');
   const endIdx = raw.lastIndexOf(']');
   const candidate = (startIdx !== -1 && endIdx > startIdx) ? raw.slice(startIdx, endIdx + 1) : raw;
-  const parsed = JSON.parse(candidate);
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && Array.isArray(parsed.items)) return parsed.items;
-  if (parsed && Array.isArray(parsed.wines)) return parsed.wines;
-  return [];
+  try {
+    const parsed = JSON.parse(candidate);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && Array.isArray(parsed.items)) return parsed.items;
+    if (parsed && Array.isArray(parsed.wines)) return parsed.wines;
+    if (parsed && Array.isArray(parsed.results)) return parsed.results;
+    return [];
+  } catch (e) {
+    // Fallback: recover every valid {"n": "...", "viv": ...} object even if LLM cut off or broke one string
+    const recovered = [];
+    const objRe = /\{\s*"n"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,\s*"viv"\s*:\s*(null|[0-9]+(?:\.[0-9]+)?|"[^"]*")\s*\}/g;
+    let m;
+    while ((m = objRe.exec(raw)) !== null) {
+      const nameVal = m[1].replace(/\\"/g, '"').trim();
+      const rawScore = m[2].replace(/"/g, '').trim();
+      const vivVal = (rawScore === 'null' || rawScore === '') ? null : Number(rawScore);
+      recovered.push({ n: nameVal, viv: isNaN(vivVal) ? null : vivVal });
+    }
+    if (recovered.length) return recovered;
+    throw e;
+  }
 }
 
 async function listAvailableGeminiModels(key) {
@@ -1179,10 +1195,8 @@ async function callGeminiModel(modelName, key, prompt) {
 }
 
 async function fetchGeminiBatch(key, batch) {
-  const prompt = `Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.
-` +
-    batch.map(w => w.n).join('
-');
+  const prompt = 'Buscá el PUNTAJE PROMEDIO DE VIVINO (escala 1.0 a 5.0, ej: 4.2) para cada uno de estos vinos (promedio general del vino en Vivino). Si no tiene puntaje o no tiene suficientes calificaciones en Vivino, poné null. Devolvé SOLO un JSON array válido con objetos {"n":"NOMBRE EXACTO","viv":4.2}.\n' +
+    batch.map(w => String(w.n || '').replace(/"/g, "'")).join('\n');
 
   const available = await listAvailableGeminiModels(key);
   if (!available.length) throw new Error('Tu clave de Gemini no devolvió modelos disponibles para generateContent.');
@@ -1229,10 +1243,8 @@ async function resolveGroqModel(key) {
 
 async function fetchGroqBatch(key, batch) {
   const model = await resolveGroqModel(key);
-  const prompt = `Devolvé SOLO un JSON array compacto (sin espacios extra ni texto) con el puntaje promedio general de Vivino (1.0 a 5.0, o null si no tiene suficientes calificaciones): [{"n":"NOMBRE","viv":4.2}]
-` +
-    batch.map(w => w.n).join('
-');
+  const cleanNames = batch.map(w => String(w.n || '').replace(/"/g, "'")).join('\n');
+  const prompt = 'Devolvé SOLO un JSON válido con formato {"items":[{"n":"NOMBRE","viv":4.2}]} con el puntaje promedio general de Vivino (1.0 a 5.0, o null si no tiene suficientes calificaciones). No agregues texto fuera del JSON.\n' + cleanNames;
 
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
@@ -1243,6 +1255,8 @@ async function fetchGroqBatch(key, batch) {
     body: JSON.stringify({
       model,
       temperature: 0.1,
+      max_tokens: 1200,
+      response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: prompt }]
     })
   });
@@ -1252,7 +1266,7 @@ async function fetchGroqBatch(key, batch) {
     err.status = res.status;
     throw err;
   }
-  const text = data.choices?.[0]?.message?.content || '[]';
+  const text = data.choices?.[0]?.message?.content || '{"items":[]}';
   return extractJsonArrayFromText(text);
 }
 
@@ -1267,7 +1281,8 @@ async function fetchBatchWithAutoRetry(provider, key, batch, batchNum, totalBatc
         : await fetchGeminiBatch(key, batch);
     } catch (err) {
       if (GEMINI_STOP_FLAG) return null;
-      if (isRetryableRateOrDemandError(err) && attempt < maxRetries) {
+      const isJsonErr = err instanceof SyntaxError || String(err?.message || '').toLowerCase().includes('json');
+      if ((isRetryableRateOrDemandError(err) || isJsonErr) && attempt < maxRetries) {
         const waitSec = parseRetrySeconds(err.message);
         await sleepWithCountdown(
           waitSec,
