@@ -241,16 +241,14 @@
   <div class="card">
     <div class="card-head">
       <h2><span class="step-num">3</span> Bodegas y Puntaje Promedio Vivino</h2>
-      <div class="tab-pills">
-        <button class="tab-pill active" id="fltNoScore" onclick="setMetaFilter('noscore')">SIN PUNTAJE (<span id="cntNoScore">0</span>)</button>
-        <button class="tab-pill" id="fltAllMeta" onclick="setMetaFilter('all')">TODO (<span id="cntAll">0</span>)</button>
-      </div>
+      <span class="badge" id="vivSummaryBadge">0 sin puntaje / 0 total</span>
     </div>
-    <p class="hint">Al tocar Buscar, recorre en tandas automáticas de 30 hasta completar la lista elegida. Sin puntaje en Vivino queda como <strong>Sin suficientes calificaciones</strong>.</p>
+    <p class="hint">Cada botón recorre automáticamente en tandas de 30 hasta completar la lista elegida. Sin puntaje en Vivino queda como <strong>Sin suficientes calificaciones</strong>.</p>
 
     <div class="row-actions" style="margin-top:10px;">
       <input type="password" id="geminiKey" placeholder="Clave API Gemini (solo en esta sesión)" style="max-width:340px;" oninput="SESSION_GEMINI_KEY = this.value.trim()">
-      <button class="btn btn-primary" id="btnAutoGemini" onclick="autoFillWithGemini()">✨ Buscar Puntaje Promedio Vivino</button>
+      <button class="btn btn-primary" id="btnVivAll" onclick="runVivinoSearch('all')">✨ TODOS</button>
+      <button class="btn btn-accent" id="btnVivNoScore" onclick="runVivinoSearch('noscore')">✨ SOLO SIN PUNTAJE</button>
       <button class="btn btn-danger btn-sm" id="btnStopGemini" style="display:none;" onclick="stopGeminiBatch()">⏹️ Detener</button>
     </div>
 
@@ -901,7 +899,7 @@ function removeWpRow(wpIdx) {
   renderAll();
 }
 
-// STEP 3: Bodegas y Puntaje Promedio Vivino (SIN PUNTAJE / TODO, tandas automáticas de 30)
+// STEP 3: Bodegas y Puntaje Promedio Vivino (BOTON 1: TODOS / BOTON 2: SOLO SIN PUNTAJE)
 function getAllWinesUnique() {
   const map = new Map();
   [...STATE.boxes, ...STATE.bottles].forEach(it => {
@@ -920,28 +918,18 @@ function hasValidVivino(w) {
   return w && w.viv != null && w.viv !== '' && !isNaN(Number(w.viv));
 }
 
-function setMetaFilter(f) {
-  metaFilter = f === 'all' ? 'all' : 'noscore';
-  document.getElementById('fltNoScore').classList.toggle('active', metaFilter === 'noscore');
-  document.getElementById('fltAllMeta').classList.toggle('active', metaFilter === 'all');
-  renderMetaTable();
-}
-
 function renderMetaTable() {
   const all = getAllWinesUnique();
   const noScore = all.filter(x => !hasValidVivino(x));
-  const cntNoEl = document.getElementById('cntNoScore');
-  const cntAllEl = document.getElementById('cntAll');
-  if (cntNoEl) cntNoEl.textContent = noScore.length;
-  if (cntAllEl) cntAllEl.textContent = all.length;
+  const badge = document.getElementById('vivSummaryBadge');
+  if (badge) badge.textContent = `${noScore.length} sin puntaje / ${all.length} total`;
 
-  const list = metaFilter === 'all' ? all : noScore;
   const tb = document.getElementById('metaTbody');
-  if (!list.length) {
-    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">No hay vinos en ${metaFilter === 'all' ? 'TODO' : 'SIN PUNTAJE'}.</td></tr>`;
+  if (!all.length) {
+    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:20px;color:var(--muted);">Cargá primero el Excel del proveedor.</td></tr>`;
     return;
   }
-  tb.innerHTML = list.map(w => {
+  tb.innerHTML = all.map(w => {
     const ok = hasValidVivino(w);
     const statusBadge = ok
       ? `<span class="badge ok">★ ${Number(w.viv).toFixed(1)} Vivino</span>`
@@ -1070,7 +1058,7 @@ async function fetchGeminiBatch30(key, batch) {
   throw lastErr || new Error('No se pudo conectar con ningún modelo de Gemini');
 }
 
-async function autoFillWithGemini() {
+async function runVivinoSearch(mode) {
   const key = (document.getElementById('geminiKey').value || SESSION_GEMINI_KEY || '').trim();
   SESSION_GEMINI_KEY = key;
   if (!key) {
@@ -1079,16 +1067,20 @@ async function autoFillWithGemini() {
   }
 
   const all = getAllWinesUnique();
-  const targetList = metaFilter === 'all' ? all : all.filter(x => !hasValidVivino(x));
+  const targetList = mode === 'noscore' ? all.filter(x => !hasValidVivino(x)) : all;
+  const label = mode === 'noscore' ? 'SOLO SIN PUNTAJE' : 'TODOS';
+
   if (!targetList.length) {
-    setGeminiStatus('err', `⚠️ No hay vinos en ${metaFilter === 'all' ? 'TODO' : 'SIN PUNTAJE'}.`);
+    setGeminiStatus('ok', `✅ No hay vinos pendientes en ${label}.`);
     return;
   }
 
   GEMINI_STOP_FLAG = false;
-  const btn = document.getElementById('btnAutoGemini');
+  const btnAll = document.getElementById('btnVivAll');
+  const btnNo = document.getElementById('btnVivNoScore');
   const stopBtn = document.getElementById('btnStopGemini');
-  if (btn) btn.disabled = true;
+  if (btnAll) btnAll.disabled = true;
+  if (btnNo) btnNo.disabled = true;
   if (stopBtn) stopBtn.style.display = 'inline-flex';
 
   const BATCH_SIZE = 30;
@@ -1104,7 +1096,7 @@ async function autoFillWithGemini() {
       const batchNum = Math.floor(i / BATCH_SIZE) + 1;
       const batch = targetList.slice(i, i + BATCH_SIZE);
 
-      setGeminiStatus('loading', `⏳ Tanda ${batchNum} de ${totalBatches}: buscando Vivino para ${i + 1}–${i + batch.length} de ${total}...`);
+      setGeminiStatus('loading', `⏳ [${label}] Tanda ${batchNum} de ${totalBatches}: vinos ${i + 1}–${i + batch.length} de ${total}...`);
 
       const arr = await fetchGeminiBatch30(key, batch);
 
@@ -1135,14 +1127,15 @@ async function autoFillWithGemini() {
     }
 
     if (GEMINI_STOP_FLAG) {
-      setGeminiStatus('err', `⏹️ Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
+      setGeminiStatus('err', `⏹️ [${label}] Detenido tras ${processedCount} de ${total} vinos (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
     } else {
-      setGeminiStatus('ok', `✅ ¡Listo! Se procesaron todos los ${total} vinos en ${totalBatches} tandas de 30 (${totalWithScore} con Puntaje Promedio Vivino y ${totalWithoutScore} sin suficientes calificaciones).`);
+      setGeminiStatus('ok', `✅ [${label}] Completo: ${processedCount} vinos en ${totalBatches} tandas de 30 (${totalWithScore} con Vivino, ${totalWithoutScore} sin suficientes calificaciones).`);
     }
   } catch (err) {
-    setGeminiStatus('err', `❌ Error en tanda (procesados ${processedCount} de ${total}): ` + (err.message || err));
+    setGeminiStatus('err', `❌ [${label}] Error en tanda (${processedCount} de ${total}): ` + (err.message || err));
   } finally {
-    if (btn) btn.disabled = false;
+    if (btnAll) btnAll.disabled = false;
+    if (btnNo) btnNo.disabled = false;
     if (stopBtn) stopBtn.style.display = 'none';
   }
 }
