@@ -583,7 +583,32 @@ function calcPrice(baseCost, type, itemKey) {
   return finalP;
 }
 
+function cleanBottleKey(name) {
+  return norm(name)
+    .replace(/\b(750\s*ml|ml|botella|botellas|suelta|sueltas|caja|cajas|x\s*\d+|cj\s*\d+)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function dedupeBottles(list) {
+  const seen = new Map();
+  (list || []).forEach(b => {
+    if (!b || !b.n) return;
+    const kName = cleanBottleKey(b.n) || norm(b.n);
+    const existing = seen.get(kName);
+    if (!existing) {
+      seen.set(kName, Object.assign({}, b));
+    } else {
+      const pickNew = (existing.cost == null && b.cost != null) ||
+        (existing.cost != null && b.cost != null && Number(b.p || 0) > Number(existing.p || 0));
+      if (pickNew) seen.set(kName, Object.assign({}, b));
+    }
+  });
+  return [...seen.values()].map((b, idx) => Object.assign({}, b, { id: 'b' + idx }));
+}
+
 function recalcAllPrices() {
+  STATE.bottles = dedupeBottles(STATE.bottles);
   inheritScoresFromBoxesToBottles();
   ['bottles', 'boxes', 'others'].forEach(tab => {
     STATE[tab].forEach(it => {
@@ -627,6 +652,7 @@ async function boot() {
     const res = await fetch('datos.json?t=' + Date.now(), { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     STATE = await res.json();
+    STATE.bottles = dedupeBottles(STATE.bottles);
     stripCriticsFromState();
     document.getElementById('loadStatus').textContent = `Base cargada (${STATE.updatedAt || 'hoy'})`;
   } catch (e) {
@@ -644,6 +670,7 @@ function handleJsonUpload(ev) {
   reader.onload = e => {
     try {
       STATE = JSON.parse(e.target.result);
+      STATE.bottles = dedupeBottles(STATE.bottles);
       stripCriticsFromState();
       syncConfigInputs();
       renderAll();
@@ -942,7 +969,7 @@ function parseWhatsApp() {
     });
   });
 
-  STATE.bottles = extracted;
+  STATE.bottles = dedupeBottles(extracted);
   recalcAllPrices();
   renderWpTable();
   renderAll();
@@ -1136,6 +1163,7 @@ function setCustomMargin(key, val) {
 
 // STEP 5: Publish
 function buildExportJson() {
+  STATE.bottles = dedupeBottles(STATE.bottles);
   STATE.updatedAt = new Date().toISOString().slice(0, 10);
   return JSON.stringify(STATE, null, 2);
 }
